@@ -2,6 +2,20 @@
 
 本地短剧创作工作室，支持创意、剧本、角色、场景、分镜、视频制作，以及制作 Agent 的配置和任务审批。
 
+## 界面预览
+
+![Pocket Video Craft 工作室：分镜、镜头素材与生成入口](docs/images/studio-screenshot.png)
+
+## 生成示例
+
+**小柯基的故事** · 90 秒 · 1280 × 720 · 保留原音轨
+
+[![点击获取完整成片；下图为前15秒动态预览](docs/images/corgi-preview.gif)](https://github.com/yangrudan/pocket-video-craft/releases/download/demo/cargi-babies-no-subtitles.mp4)
+
+[下载完整视频（MP4，约39 MB）](https://github.com/yangrudan/pocket-video-craft/releases/download/demo/cargi-babies-no-subtitles.mp4) · [查看演示视频 Release](https://github.com/yangrudan/pocket-video-craft/releases/tag/demo)
+
+上图为前15秒的动态节选，GIF不含音轨；完整版包含音轨。原始视频和项目素材继续保存在本地数据目录，演示副本作为 Release 附件提供，访问权限随私有仓库，仅授权成员可查看。
+
 ## 运行
 
 需要 Python 3.12+（当前运行环境为3.13）。导出 MP4 需要已有 FFmpeg / FFprobe；不会自动安装。无需安装 Python 包。
@@ -24,7 +38,7 @@ sh launch-vllm.sh
 
 启动器将运行日志追加到数据目录的 `logs/server.log`。直接运行 `server.py` 时日志输出到终端。局部编辑可选依赖见 `requirements-edit.txt`；不自动安装软件。
 
-此目录已独立建立 Git 仓库。只跟踪源码、文档、工作流模板、配置模板和测试；`config.local.sh`、数据库、媒体、日志、证据和缓存均被忽略。模型调用产生的完整证据仍留在数据目录。
+此目录已独立建立 Git 仓库。跟踪源码、文档及精选展示图片、工作流模板、配置模板和测试；`config.local.sh`、数据库、媒体、日志、证据和缓存均被忽略。模型调用产生的完整证据仍留在数据目录。
 
 
 ## 一键自动制作初稿

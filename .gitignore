@@ -27,3 +27,8 @@ __pycache__/
 .venv/
 .pytest_cache/
 .DS_Store
+
+# Curated README illustrations; generated project media stays external.
+!docs/images/
+!docs/images/studio-screenshot.png
+!docs/images/corgi-preview.gif
