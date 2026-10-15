@@ -1,0 +1,29 @@
+# Local configuration and credentials
+config.local.sh
+.env
+.env.*
+!.env.example
+# Runtime data, media, logs, evidence and historical copies
+data/
+media/
+logs/
+evidence/
+*.sqlite
+*.sqlite-*
+*.db
+*.log
+*.mp4
+*.webm
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.wav
+*.mp3
+*.before-*
+# Python and editor caches
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.DS_Store
