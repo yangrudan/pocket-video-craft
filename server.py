@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent local filmmaking workflow, not a REA product capability."""
+"""Local drama creation workflow and agent management."""
 import argparse, base64, gzip, hashlib, concurrent.futures, copy, json, os, re, sqlite3, subprocess, tempfile, threading, time, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as StandardHTTPServer
 from pathlib import Path
@@ -404,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
   except Exception:self.send_json({'error':{'code':'internal_error','message':'本地服务处理失败'}},500)
 
 def main():
- parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=4173);parser.add_argument('--data-dir',default=os.environ.get('STUDIO_DATA_DIR',str(Path(os.environ.get('XDG_DATA_HOME',str(Path.home()/'.local'/'share')))/'oiioii-local'/'data-20261014-comic')));parser.add_argument('--vllm-url',default=os.environ.get('STUDIO_VLLM_URL'));parser.add_argument('--vllm-model',default=os.environ.get('STUDIO_VLLM_MODEL'));parser.add_argument('--image-url',default=os.environ.get('STUDIO_IMAGE_URL'));parser.add_argument('--edit-url',default=os.environ.get('STUDIO_EDIT_URL'));parser.add_argument('--comfy-url',default=os.environ.get('STUDIO_COMFY_URL'));args=parser.parse_args()
+ parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=4173);parser.add_argument('--data-dir',default=os.environ.get('STUDIO_DATA_DIR',str(Path(os.environ.get('XDG_DATA_HOME',str(Path.home()/'.local'/'share')))/'local-drama-studio')));parser.add_argument('--vllm-url',default=os.environ.get('STUDIO_VLLM_URL'));parser.add_argument('--vllm-model',default=os.environ.get('STUDIO_VLLM_MODEL'));parser.add_argument('--image-url',default=os.environ.get('STUDIO_IMAGE_URL'));parser.add_argument('--edit-url',default=os.environ.get('STUDIO_EDIT_URL'));parser.add_argument('--comfy-url',default=os.environ.get('STUDIO_COMFY_URL'));args=parser.parse_args()
  vllm=VllmAdapter(args.vllm_url,args.vllm_model) if args.vllm_url else None
  if vllm:vllm.discover()
  image=ZImageAdapter(args.image_url) if args.image_url else None

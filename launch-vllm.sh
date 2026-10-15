@@ -4,7 +4,7 @@ STUDIO_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 if [ -f "$STUDIO_ROOT/config.local.sh" ]; then
     . "$STUDIO_ROOT/config.local.sh"
 fi
-STUDIO_DATA_DIR=${STUDIO_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/oiioii-local/data-20261014-comic}
+STUDIO_DATA_DIR=${STUDIO_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/local-drama-studio}
 export STUDIO_DATA_DIR
 mkdir -p "$STUDIO_DATA_DIR/logs"
 printf 'Studio log: %s/logs/server.log\n' "$STUDIO_DATA_DIR"
