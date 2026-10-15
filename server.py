@@ -28,13 +28,14 @@ DEFAULTS = [
  ('editor','剪辑师','按镜头顺序和时长合成本地 MP4。'),
  ('sound','音效师','规划对白、旁白、配乐与音效。'),
 ]
-from artifacts import SCHEMAS, MEDIA_TYPES, validate, TEXT_INPUTS, IMAGE_INPUTS, VIDEO_INPUTS, PRODUCTION_INPUTS, input_stamp
+from artifacts import SCHEMAS, MEDIA_TYPES, validate, TEXT_INPUTS, IMAGE_INPUTS, VIDEO_INPUTS, PRODUCTION_INPUTS, input_stamp, IMAGE_STAGES
 from errors import Problem, check
 from vllm_adapter import VllmAdapter
-from zimage_adapter import ZImageAdapter, IMAGE_STAGES
+from zimage_adapter import ZImageAdapter
 from media import inspect_media
 from comfy_adapter import ComfyAdapter
 from qwen_edit_adapter import QwenEditAdapter
+from automation import Automation, public_run
 
 def ident(): return uuid.uuid4().hex
 
@@ -80,6 +81,7 @@ class Studio:
    for task in self.list('task'):
     if task['status'] in ('queued','running'):
      task.update(status='failed',error='服务重启：未重放远端生成请求，请检查服务端后手动重试。');self.put('task',task['id'],task)
+   self.automation=Automation(self)
  def get(self,kind,id,optional=False):
   with self.lock:r=self.db.execute('SELECT value FROM records WHERE kind=? AND id=?',(kind,id)).fetchone()
   if not r:
@@ -146,7 +148,12 @@ class Studio:
   check(view in ('full','workspace'),'未知状态视图')
   with self.lock:
    projects=self.list('project');agents=self.list('agent');tasks=self.list('task');agent_map={a['id']:a for a in agents}
-   return {'phaseProposals':self.list('phase_proposal'),'projects':[self.project_state(workspace_project(p) if view=='workspace' else p,tasks,agent_map) for p in projects],'agents':agents,'tasks':[workspace_task(t) for t in tasks] if view=='workspace' else tasks,'stages':STAGES,'schemas':SCHEMAS,'providerConfigured':self.vllm is not None or bool(os.environ.get('STUDIO_GATEWAY_URL')),'textProvider':self.vllm.public_config() if self.vllm else None,'mediaProviderConfigured':self.video is not None and self.video.available or bool(os.environ.get('STUDIO_GATEWAY_URL')),'videoProvider':self.video.public_config() if self.video else None,'imageProvider':self.image.public_config() if self.image else None,'imageEditProvider':self.image_edit.public_config() if self.image_edit else None}
+   runs=self.list('automation')
+   if view=='workspace':
+    latest={}
+    for run in runs:latest.setdefault(run['projectId'],public_run(run))
+    runs=list(latest.values())
+   return {'automations':runs, 'phaseProposals':self.list('phase_proposal'),'projects':[self.project_state(workspace_project(p) if view=='workspace' else p,tasks,agent_map) for p in projects],'agents':agents,'tasks':[workspace_task(t) for t in tasks] if view=='workspace' else tasks,'stages':STAGES,'schemas':SCHEMAS,'providerConfigured':self.vllm is not None or bool(os.environ.get('STUDIO_GATEWAY_URL')),'textProvider':self.vllm.public_config() if self.vllm else None,'mediaProviderConfigured':self.video is not None and self.video.available or bool(os.environ.get('STUDIO_GATEWAY_URL')),'videoProvider':self.video.public_config() if self.video else None,'imageProvider':self.image.public_config() if self.image else None,'imageEditProvider':self.image_edit.public_config() if self.image_edit else None}
  def capture_inputs(self,task,p):
   stage=task['stage']
   if stage=='assemble':keys=['direction','storyboard',task['options']['mediaSource'],'assemble'];scope='artifacts';agent_id=None
@@ -161,9 +168,11 @@ class Studio:
   if stamp['scope']=='whole-project' and stamp['projectRevision']!=p['revision']:return False
   return stamp['value']==input_stamp(p,stamp['keys'],stamp['agentId'],stamp['scope']=='whole-project')
 
- def enqueue(self,pid,stage,instruction='',shot_id=None,options=None,item_id=None):
+ def enqueue(self,pid,stage,instruction='',shot_id=None,options=None,item_id=None,automation_id=None):
   check(stage in STAGES,'未知制作阶段');check(isinstance(instruction,str) and len(instruction)<=10000,'指令过长')
   with self.lock:
+   active=self.automation.active(pid)
+   check(not active or active['id']==automation_id,'请先停止此项目的自动流程，再单独生成','automation_active',409)
    check(sum(t['status'] in ('queued','running') for t in self.list('task'))<16,'本地队列已满','capacity',429)
    p=self.get('project',pid);editing=isinstance(options,dict) and options.get('provider')=='qwen-edit';provider=self.image_edit if editing else self.image
    check(not editing or stage in IMAGE_STAGES,'局部编辑仅支持图片阶段');check(not editing or provider is not None,'局部编辑服务未配置','provider_unconfigured',409)
@@ -178,6 +187,7 @@ class Studio:
     check(isinstance(options or {},dict) and set(options or {})<= {'mediaSource','keepAudio'},'合成参数无效');parsed_options={'mediaSource':(options or {}).get('mediaSource','video'),'keepAudio':(options or {}).get('keepAudio',False)};check(type(parsed_options['keepAudio']) is bool,'keepAudio必须为布尔值');check(not parsed_options['keepAudio'] or parsed_options['mediaSource']=='video','图片粗剪不支持保留音轨');self.assembly_media(p,parsed_options['mediaSource'])
    else:check(not options,'此阶段不接受图片/合成参数');parsed_options={}
    task={'id':ident(),'projectId':pid,'stage':stage,'agentId':aid,'agent':agent,'projectRevision':p['revision'],'status':'queued','instruction':instruction,'shotId':shot_id,'itemId':item_id,'options':parsed_options,'createdAt':time.time(),'result':None,'error':None}
+   if automation_id:task['automationId']=automation_id
    task['inputStamp']=self.capture_inputs(task,p)
    if stage in IMAGE_STAGES:
     provider.plan(task,p)
@@ -244,11 +254,12 @@ class Studio:
     if saved['status']=='cancelled':return
     task={**saved,**({'generation':task['generation']} if 'generation' in task else {})}
     current=self.get('project',task['projectId'])
-    if not self.inputs_current(task,current):task.update(status='stale',result=value,error='输入在任务运行期间已更新；结果保留，但不会覆盖当前项目。')
+    if not self.inputs_current(task,current) or (task.get('automationId') and not self.automation.accepts(task,current)):task.update(status='stale',result=value,error='输入在任务运行期间已更新；结果保留，但不会覆盖当前项目。')
     elif task['stage']=='assemble':
      old=current['artifacts'].get('assemble')
      if old:current['history'].append({'stage':'assemble',**old})
      current['revision']+=1;current['artifacts']['assemble']={'value':value,'approved':True,'stale':False,'revision':current['revision'],'source':tid};self.put('project',current['id'],current);task.update(status='succeeded',result=value)
+     if task.get('automationId'):self.automation.applied(task,current)
     else:task.update(status='awaiting_approval',result=value)
     self.put('task',tid,task)
   except Exception as e:
@@ -261,15 +272,19 @@ class Studio:
       for run in task['generation']['runs']:
        if run['status'] not in ('completed','remote_completed','verification_failed'):run.setdefault('remoteOutcome','unknown')
      self.put('task',tid,task)
- def approve(self,tid):
+  finally:self.automation.task_finished(tid)
+ def approve(self,tid,automation_id=None):
   with self.lock:
    t=self.get('task',tid);check(t['status']=='awaiting_approval','任务不处于待审批状态','invalid_state',409)
+   active=self.automation.active(t['projectId']);check(not active or active['id']==automation_id,'自动流程会应用此结果；请先停止流程再手动审批','automation_active',409)
    p=self.get('project',t['projectId']);check(self.inputs_current(t,p),'任务所用输入已更新，不能应用旧结果','revision_conflict',409)
-   self.artifact(t['projectId'],t['stage'],t['result'],None,tid);t['status']='succeeded';self.put('task',tid,t);return t
+   self.artifact(t['projectId'],t['stage'],t['result'],None,tid);t['status']='succeeded'
+   if automation_id:t['approval']={'mode':'automatic','automationId':automation_id,'at':time.time()}
+   self.put('task',tid,t);return t
  def cancel(self,tid):
   with self.lock:
    t=self.get('task',tid);check(t['status'] in ('queued','running','awaiting_approval'),'当前任务不可取消','invalid_state',409)
-   t.update(status='cancelled',error='本地停止接纳结果；正在运行的远端任务可能继续执行。');self.put('task',tid,t);return t
+   t.update(status='cancelled',error='本地停止接纳结果；正在运行的远端任务可能继续执行。');self.put('task',tid,t);self.automation.task_finished(tid);return t
  def media_progress(self,tid,value,meta):
   with self.lock:
    t=self.get('task',tid)
@@ -371,8 +386,11 @@ class Handler(BaseHTTPRequestHandler):
    self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
   route=parts[1:];method=self.command
   if route==['state'] and method=='GET':return self.send_json(s.snapshot(parse_qs(urlsplit(self.path).query).get('view',['full'])[0]))
+  if len(route)==2 and route[0]=='automations' and method=='GET':return self.send_json(s.get('automation',route[1]))
   if len(route)==2 and route[0] in ('tasks','projects') and method=='GET':return self.send_json(s.get('task' if route[0]=='tasks' else 'project',route[1]))
   b={} if method=='GET' else self.body()
+  if len(route)==3 and route[0]=='projects' and route[2]=='automation' and method=='POST':return self.send_json(s.automation.start(route[1],b),202)
+  if len(route)==3 and route[0]=='automations' and route[2]=='stop' and method=='POST':return self.send_json(s.automation.stop(route[1]))
   if route==['projects'] and method=='POST':return self.send_json(s.project(b.get('title'),b.get('brief','')),201)
   if len(route)==3 and route[0]=='projects' and route[2]=='import-script' and method=='POST':
    text=b.get('text');check(isinstance(text,str) and 0<len(text.strip())<=100000,'剧本为空或超过10万字')

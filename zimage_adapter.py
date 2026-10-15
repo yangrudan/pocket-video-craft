@@ -2,9 +2,8 @@
 import http.client, json, socket, threading, time, urllib.error, urllib.request
 from urllib.parse import quote, urljoin, urlsplit
 from errors import Problem, check
-from artifacts import character_profiles, character_appearance
+from artifacts import character_profiles, character_appearance, IMAGE_STAGES
 
-IMAGE_STAGES={'character_images':('characters','characters','assetId'),'scene_images':('scenes','scenes','assetId'),'storyboard_images':('storyboard','shots','shotId')}
 
 def sse_events(response):
  event='message';data=[];size=0

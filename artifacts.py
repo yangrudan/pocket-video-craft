@@ -3,6 +3,8 @@ import math
 from errors import check
 from media import MEDIA_TYPES
 
+IMAGE_STAGES={'character_images':('characters','characters','assetId'),'scene_images':('scenes','scenes','assetId'),'storyboard_images':('storyboard','shots','shotId')}
+
 SCHEMAS = {
  'direction': {'style':'string','ratio':'16:9 or 9:16','notes':'string'},
  'script': {'episodes':[{'title':'string','text':'string'}]},
@@ -50,7 +52,7 @@ def validate(stage, value, project):
   check(len({r['id'] for r in rows})==len(rows),'分镜ID重复')
   check(sum(r['duration'] for r in rows)<=600,'总时长超过本地粗剪预算10分钟')
  elif stage in ('video','character_images','scene_images','storyboard_images'):
-  source,key,identity={'video':('storyboard','shots','shotId'),'storyboard_images':('storyboard','shots','shotId'),'character_images':('characters','characters','assetId'),'scene_images':('scenes','scenes','assetId')}[stage]
+  source,key,identity=('storyboard','shots','shotId') if stage=='video' else IMAGE_STAGES[stage]
   ids={r['id'] for r in project['artifacts'].get(source,{}).get('value',{}).get(key,[])}
   rows=value.get('files');check(isinstance(rows,list) and bool(rows),'媒体素材为空')
   for r in rows:
