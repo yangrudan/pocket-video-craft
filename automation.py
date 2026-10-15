@@ -42,6 +42,8 @@ class Automation:
    agents=s.list('agent');check(all(a['enabled'] for a in agents),'请先启用制作 Agent 团队','agent_disabled',409)
    check(s.vllm is not None,'自动流程需要配置文本模型','provider_unconfigured',409)
    check(s.image is not None and s.image.api_name is not None,'自动流程需要可用的图片服务','provider_unconfigured',409)
+   if any(r['enabled'] for r in p.get('references',[])):
+    check(s.reference_image is not None and s.reference_image.available,'已启用参考图，需要支持参考图的Qwen图像服务','provider_unconfigured',409)
    if mode=='full':
     check(s.video is not None and s.video.available,'自动成片需要可用的视频服务','provider_unconfigured',409)
     check(shutil.which('ffmpeg') and shutil.which('ffprobe'),'自动成片需要已有 FFmpeg 和 FFprobe','provider_unconfigured',409)

@@ -37,7 +37,7 @@ def verification(source,result,mask):
 class QwenEditAdapter(ComfyTransport):
  stages=EDIT_STAGES
  def __init__(self,url,template=None):
-  super().__init__(url);self.template=json.loads(Path(template or Path(__file__).with_name('qwen-masked-api.json')).read_text());self.model=self.template['1']['inputs']['unet_name']
+  super().__init__(url);self.template=json.loads(Path(template or Path(__file__).with_name('qwen-masked-api.json')).read_text());self.model=self.template['1']['inputs']['unet_name'];self.reference_limit=0
   check(self.template['16']['inputs']=={'destination':['13',0],'source':['11',0],'mask':['14',1],'x':0,'y':0,'resize_source':False},'编辑模板的蒙版合成连接不符')
   check(self.template['20']['inputs']=={'image':['16',0],'alpha':['13',1]} and self.template['12']['inputs']['images']==['20',0],'编辑模板的透明度或最终输出连接不符')
  def discover(self):
@@ -49,8 +49,10 @@ class QwenEditAdapter(ComfyTransport):
     check(name in node['inputs'],'编辑模板缺少参数：'+kind+'/'+name,'edit_contract')
     if kind=='LoadImage' and name=='image':continue
     if isinstance(spec[0],list) and isinstance(node['inputs'][name],str):check(node['inputs'][name] in spec[0],'编辑服务没有模板所选参数：'+node['inputs'][name],'edit_contract')
+  spec=info['TextEncodeQwenImage21']['input'].get('required',{}).get('images',[])
+  if len(spec)>1 and isinstance(spec[1],dict):self.reference_limit=min(4,len(spec[1].get('template',{}).get('names',[])))
   self.available=True
- def public_config(self):return {'type':'qwen-masked-edit','baseUrl':self.base_url,'model':self.model,'available':self.available,'unavailableReason':self.unavailable_reason,'maskRequired':True}
+ def public_config(self):return {'type':'qwen-masked-edit','baseUrl':self.base_url,'model':self.model,'available':self.available,'unavailableReason':self.unavailable_reason,'maskRequired':True,'referenceImagesSupported':self.reference_limit>0,'maxReferenceImages':self.reference_limit}
  def options(self,value,p,stage):
   check(self.available,'局部编辑服务不可用','provider_unavailable',503);check(isinstance(value,dict) and set(value)<= {'provider','sourcePath','maskPath','stateId','seed','feather'},'局部编辑参数无效');check(value.get('provider')=='qwen-edit','局部编辑模型选择无效')
   for key in ('sourcePath','maskPath'):check(isinstance(value.get(key),str) and re.fullmatch(r'media/[a-f0-9]{32}\.(png|jpg|webp)',value[key]),'编辑原图和蒙版须为本地图片')

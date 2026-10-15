@@ -36,6 +36,8 @@ from media import inspect_media
 from comfy_adapter import ComfyAdapter
 from qwen_edit_adapter import QwenEditAdapter
 from automation import Automation, public_run
+from references import validate_rows,stamp as reference_stamp,select as select_references,local as reference_bytes
+from qwen_reference_adapter import QwenReferenceAdapter
 
 def ident(): return uuid.uuid4().hex
 
@@ -49,11 +51,12 @@ class ThreadingHTTPServer(StandardHTTPServer):
 def workspace_media(file):
  value={k:v for k,v in file.items() if k not in ('source','prompt')}
  facts={k:file['source'][k] for k in ('parameters','verification') if k in file.get('source',{})}
+ if file.get('source',{}).get('references'):facts['referenceNames']=[r['name'] for r in file['source']['references']]
  if facts:value['source']=facts
  return value
 
 def workspace_project(p):
- value={k:v for k,v in p.items() if k!='history'}
+ value={k:v for k,v in p.items() if k not in ('history','referenceHistory')}
  value['artifacts']={}
  for stage,artifact in p['artifacts'].items():
   v=artifact['value']
@@ -70,7 +73,7 @@ def workspace_task(t):
 
 class Studio:
  def __init__(self, directory, vllm=None, image=None, video=None, image_edit=None):
-  self.vllm=vllm;self.image=image;self.video=video;self.image_edit=image_edit
+  self.vllm=vllm;self.image=image;self.video=video;self.image_edit=image_edit;self.reference_image=QwenReferenceAdapter(image_edit,image) if image_edit else None
   self.directory=Path(directory);self.directory.mkdir(parents=True,exist_ok=True);(self.directory/'media').mkdir(exist_ok=True)
   self.lock=threading.RLock();self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=2)
   self.db=sqlite3.connect(self.directory/'studio.sqlite',check_same_thread=False)
@@ -97,6 +100,18 @@ class Studio:
   p={'id':ident(),'title':title.strip(),'brief':brief,'revision':0,'artifacts':{},'history':[],'messages':[],'createdAt':time.time()}
   with self.lock:self.put('project',p['id'],p)
   return p
+ def references(self,pid,body):
+  check(isinstance(body,dict) and set(body)<= {'revision','references'},'参考图请求无效')
+  with self.lock:
+   p=self.get('project',pid);check(type(body.get('revision')) is int and body['revision']==p['revision'],'项目已更新，请刷新后重试','revision_conflict',409)
+   check(not self.automation.active(pid),'请先停止自动流程，再保存参考图','automation_active',409)
+   rows=validate_rows(body.get('references'),p,self.directory);before=reference_stamp(p)
+   if p.get('references'):p.setdefault('referenceHistory',[]).append({'revision':p['revision'],'references':copy.deepcopy(p['references'])})
+   p['references']=rows;p['revision']+=1
+   if before!=reference_stamp(p):
+    for stage,a in p['artifacts'].items():
+     if stage in IMAGE_STAGES or stage in ('video','assemble'):a['stale']=True
+   self.put('project',pid,p);self.invalidate_pending(p);return workspace_project(p)
  def invalidate(self,p,stage):
   affected={stage}
   while True:
@@ -136,6 +151,7 @@ class Studio:
   self.dependencies(p,stage);agent=agents[STAGES[stage]['agent']] if agents is not None else self.get('agent',STAGES[stage]['agent']);check(agent['enabled'],'该 Agent 已禁用','agent_disabled',409)
   pending=next((t for t in (tasks if tasks is not None else self.list('task')) if t.get('projectId')==p['id'] and t.get('stage')==stage and t['status'] in ('queued','running','awaiting_approval')),None)
   if pending:raise Problem('task_exists','已有同阶段任务，请先查看任务进度或审批结果',409,{'taskId':pending['id']})
+  if provider is None and stage in IMAGE_STAGES and select_references(p,stage):provider=self.reference_image
   if stage!='assemble':check((provider is not None and provider.available) or (self.video is not None and stage in self.video.stages and self.video.available) or (self.image is not None and stage in self.image.stages and self.image.api_name is not None) or (self.vllm is not None and stage in self.vllm.stages) or bool(os.environ.get('STUDIO_GATEWAY_URL')), '此阶段未配置可用生成服务','provider_unconfigured',409)
   return agent
  def project_state(self,p,tasks=None,agents=None):
@@ -174,9 +190,9 @@ class Studio:
    active=self.automation.active(pid)
    check(not active or active['id']==automation_id,'请先停止此项目的自动流程，再单独生成','automation_active',409)
    check(sum(t['status'] in ('queued','running') for t in self.list('task'))<16,'本地队列已满','capacity',429)
-   p=self.get('project',pid);editing=isinstance(options,dict) and options.get('provider')=='qwen-edit';provider=self.image_edit if editing else self.image
+   p=self.get('project',pid);editing=isinstance(options,dict) and options.get('provider')=='qwen-edit';references=[] if editing else select_references(p,stage,item_id=item_id,shot_id=shot_id);using_references=stage in IMAGE_STAGES and bool(references);provider=self.image_edit if editing else self.reference_image if using_references else self.image
    check(not editing or stage in IMAGE_STAGES,'局部编辑仅支持图片阶段');check(not editing or provider is not None,'局部编辑服务未配置','provider_unconfigured',409)
-   agent=self.check_run(p,stage,provider=provider if editing else None);aid=STAGES[stage]['agent']
+   agent=self.check_run(p,stage,provider=provider if editing or using_references else None);aid=STAGES[stage]['agent']
    if shot_id is not None:
     check(stage in ('video','storyboard_images') and shot_id in {s['id'] for s in p['artifacts']['storyboard']['value']['shots']},'局部重做镜头不存在')
    check(item_id is None or (stage in IMAGE_STAGES and isinstance(item_id,str)),'资产选择仅支持图片阶段')
@@ -187,11 +203,14 @@ class Studio:
     check(isinstance(options or {},dict) and set(options or {})<= {'mediaSource','keepAudio'},'合成参数无效');parsed_options={'mediaSource':(options or {}).get('mediaSource','video'),'keepAudio':(options or {}).get('keepAudio',False)};check(type(parsed_options['keepAudio']) is bool,'keepAudio必须为布尔值');check(not parsed_options['keepAudio'] or parsed_options['mediaSource']=='video','图片粗剪不支持保留音轨');self.assembly_media(p,parsed_options['mediaSource'])
    else:check(not options,'此阶段不接受图片/合成参数');parsed_options={}
    task={'id':ident(),'projectId':pid,'stage':stage,'agentId':aid,'agent':agent,'projectRevision':p['revision'],'status':'queued','instruction':instruction,'shotId':shot_id,'itemId':item_id,'options':parsed_options,'createdAt':time.time(),'result':None,'error':None}
+   if references:task['references']=copy.deepcopy(references)
+   if using_references:task['imageBackend']='qwen-reference'
    if automation_id:task['automationId']=automation_id
    task['inputStamp']=self.capture_inputs(task,p)
    if stage in IMAGE_STAGES:
     provider.plan(task,p)
     if editing:provider.inputs(task,self.directory)
+   for ref in references:reference_bytes(self.directory,ref)
    if stage=='video' and self.video is not None:
     for job in self.video.plan(task,p):
      for path in job['frames'].values():self.video.local_frame(self.directory,path)
@@ -224,12 +243,15 @@ class Studio:
    elif task['stage'] in IMAGE_STAGES and task['options'].get('provider')=='qwen-edit':
     value,generation=self.image_edit.generate(task,p,self.directory,self.save_media_bytes,lambda:self.cancelled(tid),lambda value,meta:self.media_progress(tid,value,meta));task['generation']=generation
     validate(task['stage'],value,p)
+   elif task.get('imageBackend')=='qwen-reference':
+    value,generation=self.reference_image.generate(task,p,self.directory,self.save_media_bytes,lambda:self.cancelled(tid),lambda value,meta:self.media_progress(tid,value,meta));task['generation']=generation
+    validate(task['stage'],value,p)
    elif self.image is not None and task['stage'] in self.image.stages:
     value,generation=self.image.generate(task,p,self.save_media_bytes,lambda:self.cancelled(tid),lambda value,meta:self.media_progress(tid,value,meta));task['generation']=generation
     validate(task['stage'],value,p)
    else:
     if self.vllm is not None and task['stage'] in self.vllm.stages:
-     value, generation=self.vllm.generate(task,p)
+     value, generation=self.vllm.generate(task,p,self.directory) if task.get('references') else self.vllm.generate(task,p)
      task['generation']=generation
     else:
      req={'version':1,'taskId':tid,'stage':task['stage'],'agent':task['agent'],'instruction':task['instruction'],'shotId':task['shotId'],'project':{k:v for k,v in p.items() if k not in ('history','messages')},'recentMessages':p['messages'][-20:],'outputSchema':SCHEMAS[task['stage']]}
@@ -267,7 +289,7 @@ class Studio:
     task=self.get('task',tid)
     if task['status']!='cancelled':
      task.update(status='failed',error=e.message if isinstance(e,Problem) else f'本地处理失败（{type(e).__name__}）')
-     if task.get('generation',{}).get('provider') in ('gradio-zimage','comfy-minimax','qwen-masked-edit'):
+     if task.get('generation',{}).get('provider') in ('gradio-zimage','comfy-minimax','qwen-masked-edit','comfy-qwen-reference'):
       task['generation']['finishReason']='local_failure'
       for run in task['generation']['runs']:
        if run['status'] not in ('completed','remote_completed','verification_failed'):run.setdefault('remoteOutcome','unknown')
@@ -389,6 +411,7 @@ class Handler(BaseHTTPRequestHandler):
   if len(route)==2 and route[0]=='automations' and method=='GET':return self.send_json(s.get('automation',route[1]))
   if len(route)==2 and route[0] in ('tasks','projects') and method=='GET':return self.send_json(s.get('task' if route[0]=='tasks' else 'project',route[1]))
   b={} if method=='GET' else self.body()
+  if len(route)==3 and route[0]=='projects' and route[2]=='references' and method=='POST':return self.send_json(s.references(route[1],b))
   if len(route)==3 and route[0]=='projects' and route[2]=='automation' and method=='POST':return self.send_json(s.automation.start(route[1],b),202)
   if len(route)==3 and route[0]=='automations' and route[2]=='stop' and method=='POST':return self.send_json(s.automation.stop(route[1]))
   if route==['projects'] and method=='POST':return self.send_json(s.project(b.get('title'),b.get('brief','')),201)

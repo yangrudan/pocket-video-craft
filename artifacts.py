@@ -2,6 +2,7 @@
 import math
 from errors import check
 from media import MEDIA_TYPES
+from references import stamp as reference_stamp
 
 IMAGE_STAGES={'character_images':('characters','characters','assetId'),'scene_images':('scenes','scenes','assetId'),'storyboard_images':('storyboard','shots','shotId')}
 
@@ -128,4 +129,5 @@ PRODUCTION_INPUTS={**TEXT_INPUTS,**IMAGE_INPUTS,'video':VIDEO_INPUTS}
 
 def input_stamp(project, keys, agent_id=None, all_messages=False):
  messages=project['messages'] if all_messages else [m for m in project['messages'] if m.get('agentId')==agent_id] if agent_id else []
- return {'project':{'title':project['title'],'brief':project['brief']},'artifacts':{k:{field:project['artifacts'][k].get(field) for field in ('revision','stale','approved')} if k in project['artifacts'] else None for k in keys},'messages':[m['id'] for m in messages[-20:]]}
+ refs=reference_stamp(project)
+ return {'project':{'title':project['title'],'brief':project['brief']},**({'references':refs} if refs else {}),'artifacts':{k:{field:project['artifacts'][k].get(field) for field in ('revision','stale','approved')} if k in project['artifacts'] else None for k in keys},'messages':[m['id'] for m in messages[-20:]]}
