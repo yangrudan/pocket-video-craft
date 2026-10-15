@@ -1,4 +1,4 @@
-# 本地短剧工作室
+# Pocket Video Craft
 
 本地短剧创作工作室，支持创意、剧本、角色、场景、分镜、视频制作，以及制作 Agent 的配置和任务审批。
 
@@ -12,7 +12,7 @@
 python3 server.py --port 4188
 ```
 
-打开 <http://127.0.0.1:4188>。服务只监听回环地址。数据库、媒体、运行日志均保存在外部数据目录，默认 `$XDG_DATA_HOME/local-drama-studio`（未设置 XDG_DATA_HOME 时使用 `~/.local/share`），可通过 `STUDIO_DATA_DIR` 或 `--data-dir` 指定。
+打开 <http://127.0.0.1:4188>。服务只监听回环地址。数据库、媒体、运行日志均保存在外部数据目录，默认 `$XDG_DATA_HOME/pocket-video-craft`（未设置 XDG_DATA_HOME 时使用 `~/.local/share`），可通过 `STUDIO_DATA_DIR` 或 `--data-dir` 指定。
 
 连接本地部署的模型服务：
 
