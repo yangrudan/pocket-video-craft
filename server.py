@@ -153,9 +153,9 @@ class Studio:
   self.dependencies(p,stage);agent=agents[STAGES[stage]['agent']] if agents is not None else self.get('agent',STAGES[stage]['agent']);check(agent['enabled'],'该 Agent 已禁用','agent_disabled',409)
   pending=next((t for t in (tasks if tasks is not None else self.list('task')) if t.get('projectId')==p['id'] and t.get('stage')==stage and t['status'] in ('queued','running','awaiting_approval')),None)
   if pending:raise Problem('task_exists','已有同阶段任务，请先查看任务进度或审批结果',409,{'taskId':pending['id']})
-  if stage in IMAGE_STAGES:
+  if provider is None and stage in IMAGE_STAGES:
    select_references(p,stage)
-   if provider is None and has_references(p):
+   if has_references(p):
     check(self.reference_image is not None and self.reference_image.available,'已启用参考图，需要可用的Qwen图像服务','provider_unconfigured',409);provider=self.reference_image
   if provider is not None:check(provider.available,'所选生成服务不可用','provider_unconfigured',409)
   if stage!='assemble':check((provider is not None and provider.available) or (self.video is not None and stage in self.video.stages and self.video.available) or (self.image is not None and stage in self.image.stages and self.image.api_name is not None) or (self.vllm is not None and stage in self.vllm.stages) or bool(os.environ.get('STUDIO_GATEWAY_URL')), '此阶段未配置可用生成服务','provider_unconfigured',409)

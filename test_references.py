@@ -1,5 +1,5 @@
 """Reference uploads and visual consumers through real local HTTP adapters."""
-import base64,copy,json,tempfile,threading,time,unittest,urllib.request,urllib.error
+import base64,copy,io,json,tempfile,threading,time,unittest,urllib.request,urllib.error
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer as HTTPServer
 from server import Studio,Handler,ThreadingHTTPServer
@@ -96,6 +96,12 @@ class ReferenceTests(unittest.TestCase):
   self.seed();self.save([self.ref()]);self.edit.available=False
   with self.assertRaises(urllib.error.HTTPError) as ctx:self.post(f'projects/{self.pid}/tasks',{'stage':'character_images','itemId':'c'})
   self.assertEqual(ctx.exception.code,409);self.assertEqual(self.gradio_sizes,{});self.assertEqual(self.graphs,[])
+ def test_masked_edit_uses_approved_source_even_with_unmatched_external_reference(self):
+  from PIL import Image
+  self.seed();t=self.wait(self.studio.enqueue(self.pid,'scene_images',item_id='room',options={'width':512,'height':288})['id']);self.studio.approve(t['id']);source=t['result']['files'][0]
+  self.save([self.ref('未绑定外部环境','scene','不存在的场景')]);self.studio.artifact(self.pid,'scene_images',t['result'])
+  data=io.BytesIO();Image.new('L',(512,288),255).save(data,format='PNG');mask=self.studio.save_media_bytes(data.getvalue(),'image/png')
+  edited=self.wait(self.post(f'projects/{self.pid}/tasks',{'stage':'scene_images','itemId':'room','instruction':'保持空环境，增加柔和日光','options':{'provider':'qwen-edit','sourcePath':source['path'],'maskPath':mask['path']}})['id']);self.assertEqual(edited['status'],'awaiting_approval',edited['error']);self.assertEqual(edited['generation']['provider'],'qwen-masked-edit')
  def test_new_references_preserve_text_but_invalidate_media(self):
   self.seed();file=self.studio.save_media_bytes(png());self.studio.artifact(self.pid,'scene_images',{'files':[{'assetId':'room',**file}]});p=self.save([self.ref()]);self.assertFalse(p['artifacts']['script']['stale']);self.assertFalse(p['artifacts']['scenes']['stale']);self.assertTrue(p['artifacts']['scene_images']['stale'])
  def test_invalid_and_excess_references_rejected_without_model_call(self):
