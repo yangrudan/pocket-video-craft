@@ -33,7 +33,9 @@ class ReferenceTests(unittest.TestCase):
      if owner.waiting:return self.send({})
      pid=self.path.rsplit('/',1)[1];return self.send({pid:{'status':{'completed':True,'status_str':'error' if owner.provider_error else 'success','messages':['fixture OOM'] if owner.provider_error else []},'outputs':{'12':{'images':[{'filename':pid+'.png','type':'output'}]}}}})
     if self.path.startswith('/view?'):
-     n=int(self.path.split('filename=q-')[1].split('.png')[0]);g=owner.graphs[n-1];name=g['13']['inputs']['image'];raw=next(raw for upload,raw in owner.uploads if upload==name);return self.send(png(int.from_bytes(raw[16:20],'big'),int.from_bytes(raw[20:24],'big')),'image/png')
+     n=int(self.path.split('filename=q-')[1].split('.png')[0]);g=owner.graphs[n-1]
+     if '21' in g:return self.send(png(g['21']['inputs']['width'],g['21']['inputs']['height']),'image/png')
+     name=g['13']['inputs']['image'];raw=next(raw for upload,raw in owner.uploads if upload==name);return self.send(png(int.from_bytes(raw[16:20],'big'),int.from_bytes(raw[20:24],'big')),'image/png')
     self.send({})
    def do_POST(self):
     raw=self.rfile.read(int(self.headers['Content-Length']))
@@ -82,9 +84,18 @@ class ReferenceTests(unittest.TestCase):
   t=self.wait(self.studio.enqueue(self.pid,'storyboard_images',item_id='a',options={'width':512,'height':288,'steps':8})['id']);self.assertEqual(t['status'],'awaiting_approval',t['error']);g=self.graphs[0];self.assertIn('images.image_2',g['4']['inputs']);self.assertEqual(g['12']['inputs']['images'],['11',0]);self.assertNotIn('16',g);self.assertEqual(len(t['result']['files'][0]['source']['references']),2);self.assertEqual(t['result']['files'][0]['width'],512);self.assertNotIn('verification',t['result']['files'][0]['source']);self.studio.approve(t['id'])
   for path,raw in originals.items():self.assertEqual((Path(self.tmp.name)/path).read_bytes(),raw)
   self.assertEqual(len(select(self.studio.get('project',self.pid),'scene_images',item_id='room')),1)
- def test_batch_keeps_bound_qwen_and_unbound_zimage_assets(self):
+ def test_batch_routes_bound_and_unbound_assets_to_qwen(self):
   self.seed();p=self.studio.get('project',self.pid);scenes=copy.deepcopy(TEXT['scenes']);scenes['scenes'].append({'id':'park','name':'公园','description':'空公园'});self.studio.artifact(self.pid,'scenes',scenes);self.save([self.ref()])
-  t=self.wait(self.studio.enqueue(self.pid,'scene_images',options={'width':512,'height':288})['id']);self.assertEqual(t['status'],'awaiting_approval',t['error']);files=t['result']['files'];self.assertEqual(len(files),2);self.assertEqual(next(f for f in files if f['assetId']=='room')['source']['provider'],'comfy-qwen-reference');self.assertEqual(next(f for f in files if f['assetId']=='park')['source']['provider'],'gradio-zimage');self.assertEqual(len(self.graphs),1)
+  t=self.wait(self.studio.enqueue(self.pid,'scene_images',options={'width':512,'height':288})['id']);self.assertEqual(t['status'],'awaiting_approval',t['error']);files=t['result']['files'];self.assertEqual(len(files),2);self.assertEqual(next(f for f in files if f['assetId']=='room')['source']['provider'],'comfy-qwen-reference');self.assertEqual(next(f for f in files if f['assetId']=='park')['source']['mode'],'text-to-image');self.assertEqual(len(self.graphs),2);self.assertEqual(self.gradio_sizes,{});self.assertNotIn('images.image_1',self.graphs[1]['4']['inputs']);self.assertEqual(self.graphs[1]['10']['inputs']['latent_image'],['21',0])
+ def test_unbound_single_asset_uses_qwen_and_portrait_defaults(self):
+  self.seed();direction=copy.deepcopy(TEXT['direction']);direction['ratio']='9:16';self.studio.artifact(self.pid,'direction',direction)
+  for stage in ('script','characters','scenes','storyboard'):self.studio.artifact(self.pid,stage,TEXT[stage])
+  self.save([self.ref()]);self.image.api_name=None
+  t=self.wait(self.studio.enqueue(self.pid,'character_images',item_id='c')['id']);self.assertEqual(t['status'],'awaiting_approval',t['error']);self.assertEqual(t['imageBackend'],'qwen-reference');self.assertEqual((t['result']['files'][0]['width'],t['result']['files'][0]['height']),(576,1024));self.assertEqual(t['result']['files'][0]['source']['references'],[]);self.assertEqual(self.gradio_sizes,{})
+ def test_qwen_unavailable_rejects_unbound_asset_without_zimage_fallback(self):
+  self.seed();self.save([self.ref()]);self.edit.available=False
+  with self.assertRaises(urllib.error.HTTPError) as ctx:self.post(f'projects/{self.pid}/tasks',{'stage':'character_images','itemId':'c'})
+  self.assertEqual(ctx.exception.code,409);self.assertEqual(self.gradio_sizes,{});self.assertEqual(self.graphs,[])
  def test_new_references_preserve_text_but_invalidate_media(self):
   self.seed();file=self.studio.save_media_bytes(png());self.studio.artifact(self.pid,'scene_images',{'files':[{'assetId':'room',**file}]});p=self.save([self.ref()]);self.assertFalse(p['artifacts']['script']['stale']);self.assertFalse(p['artifacts']['scenes']['stale']);self.assertTrue(p['artifacts']['scene_images']['stale'])
  def test_invalid_and_excess_references_rejected_without_model_call(self):
@@ -96,13 +107,13 @@ class ReferenceTests(unittest.TestCase):
  def test_reference_changes_make_inflight_visual_text_result_stale(self):
   self.save([self.ref()]);self.text_block=True;t=self.studio.enqueue(self.pid,'direction');self.assertTrue(self.entered.wait(5));rows=self.rows();rows[0]['description']='changed';self.save(rows);self.release.set();self.assertEqual(self.wait(t['id'])['status'],'stale')
  def test_automatic_flow_with_reference_and_no_reference_assets(self):
-  self.save([self.ref()]);r=self.post(f'projects/{self.pid}/automation',{'revision':self.studio.get('project',self.pid)['revision'],'mode':'storyboard'})
+  self.image.api_name=None;self.save([self.ref()]);r=self.post(f'projects/{self.pid}/automation',{'revision':self.studio.get('project',self.pid)['revision'],'mode':'storyboard'})
   end=time.monotonic()+20
   while time.monotonic()<end:
    r=self.studio.get('automation',r['id'])
    if r['status']!='running':break
    time.sleep(.02)
-  self.assertEqual(r['status'],'succeeded',r['error']);self.assertGreater(len(self.graphs),0);self.assertGreater(len(self.gradio_sizes),0);p=self.studio.get('project',self.pid);self.assertEqual(len(p['artifacts']['storyboard_images']['value']['files']),2);self.assertTrue(all(not a['stale'] for a in p['artifacts'].values()))
+  self.assertEqual(r['status'],'succeeded',r['error']);self.assertGreater(len(self.graphs),0);self.assertEqual(self.gradio_sizes,{});p=self.studio.get('project',self.pid);self.assertEqual(len(p['artifacts']['storyboard_images']['value']['files']),2);self.assertTrue(all(not a['stale'] for a in p['artifacts'].values()))
  def test_reference_save_requires_stopping_an_active_automatic_run(self):
   self.save([self.ref()]);self.text_block=True;r=self.post(f'projects/{self.pid}/automation',{'revision':self.studio.get('project',self.pid)['revision'],'mode':'storyboard'});self.assertTrue(self.entered.wait(5));before=self.studio.get('project',self.pid)
   with self.assertRaises(urllib.error.HTTPError) as ctx:self.save(self.rows())

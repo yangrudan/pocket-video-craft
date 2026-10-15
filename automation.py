@@ -1,7 +1,7 @@
 """Persistent serial orchestration over existing production tasks and approvals."""
 import shutil, time, uuid
 from artifacts import input_stamp, IMAGE_STAGES
-from references import check_bindings
+from references import check_bindings,enabled as has_references
 from errors import Problem, check
 
 ORDER = ('direction','script','characters','scenes','storyboard','character_images','scene_images','storyboard_images','sound','video','assemble')
@@ -42,9 +42,9 @@ class Automation:
    check(bool(p['brief'].strip()) or bool(p['artifacts'].get('script')),'请先填写故事创意或导入剧本')
    agents=s.list('agent');check(all(a['enabled'] for a in agents),'请先启用制作 Agent 团队','agent_disabled',409)
    check(s.vllm is not None,'自动流程需要配置文本模型','provider_unconfigured',409)
-   check(s.image is not None and s.image.api_name is not None,'自动流程需要可用的图片服务','provider_unconfigured',409)
-   if any(r['enabled'] for r in p.get('references',[])):
+   if has_references(p):
     check(s.reference_image is not None and s.reference_image.available,'已启用参考图，需要支持参考图的Qwen图像服务','provider_unconfigured',409)
+   else:check(s.image is not None and s.image.api_name is not None,'自动流程需要可用的图片服务','provider_unconfigured',409)
    if mode=='full':
     check(s.video is not None and s.video.available,'自动成片需要可用的视频服务','provider_unconfigured',409)
     check(shutil.which('ffmpeg') and shutil.which('ffprobe'),'自动成片需要已有 FFmpeg 和 FFprobe','provider_unconfigured',409)

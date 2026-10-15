@@ -38,6 +38,7 @@ from qwen_edit_adapter import QwenEditAdapter
 from automation import Automation, public_run
 from references import validate_rows,stamp as reference_stamp,select as select_references,local as reference_bytes,binding as reference_binding
 from qwen_reference_adapter import QwenReferenceAdapter
+from references import enabled as has_references
 
 def ident(): return uuid.uuid4().hex
 
@@ -74,7 +75,7 @@ def workspace_task(t):
 
 class Studio:
  def __init__(self, directory, vllm=None, image=None, video=None, image_edit=None):
-  self.vllm=vllm;self.image=image;self.video=video;self.image_edit=image_edit;self.reference_image=QwenReferenceAdapter(image_edit,image) if image_edit else None
+  self.vllm=vllm;self.image=image;self.video=video;self.image_edit=image_edit;self.reference_image=QwenReferenceAdapter(image_edit) if image_edit else None
   self.directory=Path(directory);self.directory.mkdir(parents=True,exist_ok=True);(self.directory/'media').mkdir(exist_ok=True)
   self.lock=threading.RLock();self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=2)
   self.db=sqlite3.connect(self.directory/'studio.sqlite',check_same_thread=False)
@@ -152,7 +153,11 @@ class Studio:
   self.dependencies(p,stage);agent=agents[STAGES[stage]['agent']] if agents is not None else self.get('agent',STAGES[stage]['agent']);check(agent['enabled'],'该 Agent 已禁用','agent_disabled',409)
   pending=next((t for t in (tasks if tasks is not None else self.list('task')) if t.get('projectId')==p['id'] and t.get('stage')==stage and t['status'] in ('queued','running','awaiting_approval')),None)
   if pending:raise Problem('task_exists','已有同阶段任务，请先查看任务进度或审批结果',409,{'taskId':pending['id']})
-  if provider is None and stage in IMAGE_STAGES and select_references(p,stage):provider=self.reference_image
+  if stage in IMAGE_STAGES:
+   select_references(p,stage)
+   if provider is None and has_references(p):
+    check(self.reference_image is not None and self.reference_image.available,'已启用参考图，需要可用的Qwen图像服务','provider_unconfigured',409);provider=self.reference_image
+  if provider is not None:check(provider.available,'所选生成服务不可用','provider_unconfigured',409)
   if stage!='assemble':check((provider is not None and provider.available) or (self.video is not None and stage in self.video.stages and self.video.available) or (self.image is not None and stage in self.image.stages and self.image.api_name is not None) or (self.vllm is not None and stage in self.vllm.stages) or bool(os.environ.get('STUDIO_GATEWAY_URL')), '此阶段未配置可用生成服务','provider_unconfigured',409)
   return agent
  def project_state(self,p,tasks=None,agents=None):
@@ -191,7 +196,7 @@ class Studio:
    active=self.automation.active(pid)
    check(not active or active['id']==automation_id,'请先停止此项目的自动流程，再单独生成','automation_active',409)
    check(sum(t['status'] in ('queued','running') for t in self.list('task'))<16,'本地队列已满','capacity',429)
-   p=self.get('project',pid);editing=isinstance(options,dict) and options.get('provider')=='qwen-edit';references=[] if editing else select_references(p,stage,item_id=item_id,shot_id=shot_id);using_references=stage in IMAGE_STAGES and bool(references);provider=self.image_edit if editing else self.reference_image if using_references else self.image
+   p=self.get('project',pid);editing=isinstance(options,dict) and options.get('provider')=='qwen-edit';references=[] if editing else select_references(p,stage,item_id=item_id,shot_id=shot_id);using_references=stage in IMAGE_STAGES and not editing and has_references(p);provider=self.image_edit if editing else self.reference_image if using_references else self.image
    check(not editing or stage in IMAGE_STAGES,'局部编辑仅支持图片阶段');check(not editing or provider is not None,'局部编辑服务未配置','provider_unconfigured',409)
    agent=self.check_run(p,stage,provider=provider if editing or using_references else None);aid=STAGES[stage]['agent']
    if shot_id is not None:

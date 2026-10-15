@@ -7,6 +7,8 @@ from media import inspect_media,MAX_MEDIA_BYTES
 
 MAX_ACTIVE=4
 ROLES=('character','scene','style','general')
+def enabled(p):return any(r['enabled'] for r in p.get('references',[]))
+
 def stamp(p):return [{k:r.get(k) for k in ('id','path','sha256','role','name','targetName','description','sourceUrl')} | ({'targetId':r['targetId']} if r.get('targetId') else {}) for r in p.get('references',[]) if r['enabled']]
 def binding(ref,p):
  role=ref['role']

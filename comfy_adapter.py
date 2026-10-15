@@ -33,7 +33,7 @@ class ComfyAdapter(ComfyTransport):
  def public_config(self):return {'type':'comfy-minimax','baseUrl':self.base_url,'model':self.model,'lora':self.lora,'available':self.available,'unavailableReason':self.unavailable_reason,'firstFrameSupported':True,'lastFrameSupported':True}
  def options(self,value,p):
   check(isinstance(value,dict) and set(value)<= {'width','height','steps','seed','frameMode','frames','shotIds','promptMode'},'视频参数无效')
-  size=(768,1344) if p['artifacts'].get('direction',{}).get('value',{}).get('ratio')=='9:16' else (1344,768)
+  size=(576,1024) if p['artifacts'].get('direction',{}).get('value',{}).get('ratio')=='9:16' else (1344,768)
   v={'width':size[0],'height':size[1],'steps':6,'seed':42,'frameMode':'none','frames':{},**value}
   for k in ('width','height'):check(type(v[k]) is int and 224<=v[k]<=1536 and v[k]%32==0,'视频尺寸需为224至1536之间的32倍数')
   check(v['width']*v['height']<=1344*768,'视频尺寸超过当前约1M像素资源预算')
