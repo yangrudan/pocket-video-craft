@@ -36,7 +36,7 @@ from media import inspect_media
 from comfy_adapter import ComfyAdapter
 from qwen_edit_adapter import QwenEditAdapter
 from automation import Automation, public_run
-from references import validate_rows,stamp as reference_stamp,select as select_references,local as reference_bytes
+from references import validate_rows,stamp as reference_stamp,select as select_references,local as reference_bytes,binding as reference_binding
 from qwen_reference_adapter import QwenReferenceAdapter
 
 def ident(): return uuid.uuid4().hex
@@ -57,6 +57,7 @@ def workspace_media(file):
 
 def workspace_project(p):
  value={k:v for k,v in p.items() if k not in ('history','referenceHistory')}
+ if p.get('references'):value['referenceBindings']={r['id']:reference_binding(r,p) for r in p['references']}
  value['artifacts']={}
  for stage,artifact in p['artifacts'].items():
   v=artifact['value']

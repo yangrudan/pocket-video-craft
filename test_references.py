@@ -4,7 +4,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer as HTTPServer
 from server import Studio,Handler,ThreadingHTTPServer
 from artifacts import input_stamp
-from references import select
+from references import select,binding
 from vllm_adapter import VllmAdapter
 from zimage_adapter import ZImageAdapter
 from qwen_edit_adapter import QwenEditAdapter
@@ -107,6 +107,18 @@ class ReferenceTests(unittest.TestCase):
   self.save([self.ref()]);self.text_block=True;r=self.post(f'projects/{self.pid}/automation',{'revision':self.studio.get('project',self.pid)['revision'],'mode':'storyboard'});self.assertTrue(self.entered.wait(5));before=self.studio.get('project',self.pid)
   with self.assertRaises(urllib.error.HTTPError) as ctx:self.save(self.rows())
   self.assertEqual(ctx.exception.code,409);self.assertEqual(self.studio.get('project',self.pid),before);self.post('automations/'+r['id']+'/stop',{});self.release.set();rows=self.rows();rows[0]['description']='new';self.save(rows)
+ def test_unmatched_person_reference_stops_before_silent_zimage_fallback(self):
+  self.save([self.ref('本人照片','character','我')]);r=self.post(f'projects/{self.pid}/automation',{'revision':self.studio.get('project',self.pid)['revision'],'mode':'storyboard'})
+  end=time.monotonic()+10
+  while time.monotonic()<end:
+   run=self.studio.get('automation',r['id'])
+   if run['status']!='running':break
+   time.sleep(.02)
+  self.assertEqual(run['status'],'failed');self.assertIn('未匹配',run['error']);self.assertEqual(self.gradio_sizes,{});self.assertEqual(self.graphs,[])
+  rows=self.rows();rows[0]['targetId']='c';self.save(rows);t=self.wait(self.studio.enqueue(self.pid,'character_images',item_id='c',options={'width':512,'height':512})['id']);self.assertEqual(t['status'],'awaiting_approval',t['error']);self.assertEqual(t['imageBackend'],'qwen-reference');self.assertEqual(t['references'][0]['binding']['targetName'],'小狗')
+ def test_explicit_binding_survives_display_name_changes(self):
+  self.seed();self.save([self.ref('本人照片','character','我')]);rows=self.rows();rows[0]['targetId']='c';self.save(rows)
+  chars=copy.deepcopy(TEXT['characters']);chars['characters'][0]['name']='主角';self.studio.artifact(self.pid,'characters',chars);p=self.studio.get('project',self.pid);selected=select(p,'character_images',item_id='c');self.assertEqual(selected[0]['binding']['targetId'],'c');self.assertEqual(selected[0]['binding']['targetName'],'主角')
  def test_reference_cancel_preserves_remote_identity_without_global_interrupt(self):
   self.seed();self.save([self.ref()]);self.waiting=True;t=self.studio.enqueue(self.pid,'scene_images',item_id='room',options={'width':512,'height':288})
   end=time.monotonic()+5

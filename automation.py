@@ -1,6 +1,7 @@
 """Persistent serial orchestration over existing production tasks and approvals."""
 import shutil, time, uuid
 from artifacts import input_stamp, IMAGE_STAGES
+from references import check_bindings
 from errors import Problem, check
 
 ORDER = ('direction','script','characters','scenes','storyboard','character_images','scene_images','storyboard_images','sound','video','assemble')
@@ -66,6 +67,7 @@ class Automation:
    if task.get('automationId'):self.advance(task['automationId'])
  def work(self, stage, p):
   """Return the next missing unit. A fresh partial media artifact is not complete."""
+  check_bindings(p,stage)
   artifact=p['artifacts'].get(stage,{})
   fresh=artifact.get('approved') and not artifact.get('stale')
   if stage not in IMAGE_STAGES and stage!='video':return None if fresh else {}
