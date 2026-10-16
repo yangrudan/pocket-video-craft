@@ -49,13 +49,37 @@ function openReferences(projectId=selected,onSaved){
   current=await api(`projects/${projectId}/references`,{revision:current.revision,references:rows});await refresh();onSaved?.(current);d.close();toast('参考图已保存。对应图片任务会使用匹配的参考图；未启用的图片留在参考库。');
  }catch(error){d.querySelector('#referenceError').textContent=error.message;}finally{busy=false;d.querySelector('#referenceSave').disabled=false;d.querySelector('#referenceClose').disabled=false;}};
 }
+function mediaTargets(p,stage){
+ if(stage==='video')return (p.artifacts.storyboard?.value.shots||[]).map(r=>({id:r.id,label:r.id}));
+ const config={character_images:['characters','characters'],scene_images:['scenes','scenes'],storyboard_images:['storyboard','shots']}[stage];
+ if(!config)return null;
+ const [source,key]=config;
+ return (p.artifacts[source]?.value[key]||[]).filter(r=>stage!=='character_images'||r.visual!==false).flatMap(r=>(stage==='character_images'&&r.states?.length?r.states:[null]).map(phase=>({id:r.id,stateId:phase?.id,label:(r.name||r.id)+(phase?' · '+phase.name:'')})));
+}
+function mediaCoverage(p,stage){
+ const targets=mediaTargets(p,stage);if(!targets)return null;
+ const artifact=p.artifacts[stage],files=artifact?.value.files||[],fresh=artifact?.approved&&!artifact.stale;
+ const count=targets.filter(target=>files.some(f=>(f.assetId||f.shotId)===target.id&&(f.stateId||null)===(target.stateId||null)&&(stage!=='video'||f.kind==='video'))).length;
+ return {completed:fresh?count:0,total:targets.length,old:!fresh&&count>0};
+}
+function taskTarget(p,t){
+ const id=t.shotId||t.itemId;if(!id)return '';
+ const target=mediaTargets(p,t.stage)?.find(r=>r.id===id&&(r.stateId||null)===(t.options?.stateId||null));
+ const shots=p.artifacts.storyboard?.value.shots||[],i=shots.findIndex(r=>r.id===id);
+ return i>=0?`镜头 ${i+1}/${shots.length} · ${shots[i].description}`:target?.label||id;
+}
+function taskElapsed(t){const seconds=Math.max(0,Math.floor(Date.now()/1000-t.createdAt));return `${Math.floor(seconds/60)}分${String(seconds%60).padStart(2,'0')}秒`;}
+function currentProductionContent(p){
+ const active=state.tasks.filter(t=>t.projectId===p.id&&['queued','running','awaiting_approval'].includes(t.status)).sort((a,b)=>({running:0,queued:1,awaiting_approval:2}[a.status]-{running:0,queued:1,awaiting_approval:2}[b.status])||b.createdAt-a.createdAt);
+ if(!active.length){const film=p.artifacts.assemble;return `<div class="production-status"><strong>当前没有正在执行的任务</strong>${film?.approved&&!film.stale?`<p>最新成片已就绪 · ${esc(film.value.duration)} 秒 · <a href="${mediaUrl(film.value.path)}" target="_blank" rel="noopener">播放成片</a></p>`:'<p class="muted">点击一键跑初稿继续补齐素材，或在任务与审批中检查结果。</p>'}</div>`;}
+ return `<div class="production-status" role="status"><strong>当前制作 · ${active.length} 个任务</strong>${active.map(t=>{const coverage=mediaCoverage(p,t.stage),target=taskTarget(p,t),automatic=!!t.automationId;return `<article><p><b>${esc(state.stages[t.stage].label)} · ${esc(t.agent.name)}</b> · ${labels[t.status]} · ${t.status==='awaiting_approval'?'已生成，等待'+(automatic?'自动应用':'审批'):'已用时 '+taskElapsed(t)}</p>${target?`<p class="production-target">${esc(target)}</p>`:''}${coverage?`<p>有效素材 ${coverage.completed}/${coverage.total} ${t.stage==='video'?'段':'张'}已就绪${coverage.old?' · 旧素材待更新':''}</p>`:''}${t.status==='running'||t.status==='queued'?`<progress aria-label="${esc(state.stages[t.stage].label)}进行中"></progress><p class="muted">${t.stage==='assemble'?'正在按镜头顺序合成视频。':t.status==='queued'?'等待开始执行。':'正在生成，结果返回后更新进度。'}${automatic?'本轮会自动应用结果并继续下一项。':'此任务为单独生成，不属于上次自动流程。'}</p>`:`<p>${automatic?'结果将自动应用。':'请到「任务与审批」点击「审批并应用」，之后继续制作。'}</p>`}</article>`;}).join('')}<button data-tab="tasks">查看任务与审批</button></div>`;
+}
 function automationContent(p){
  const run=state.automations?.find(r=>r.projectId===p.id),active=run?.status==='running';
- const names={running:'运行中',succeeded:'已完成',failed:'已停止，请检查',cancelled:'已停止',interrupted:'重启后已停止'};
- const task=run?.taskId&&state.tasks.find(t=>t.id===run.taskId);
- const videoProgress=active&&task?.stage==='video'?` · 镜头 ${run.steps.find(s=>s.stage==='video').completedTasks}/${p.artifacts.storyboard?.value.shots.length||0} 已完成`:'';
- const elapsed=active&&task?Math.max(0,Math.floor((Date.now()/1000-task.createdAt)/60)):0;
- return `<div class="automation-head"><div><h2>一键跑初稿</h2><p class="muted">七个 Agent 按顺序协作，自动应用结果；完成后可逐项调整。有效产物会复用，缺失素材逐张补齐。</p></div>${active?`<button data-stop-automation="${esc(run.id)}">停止自动流程</button>`:'<button class="primary" data-action="autoStart">一键跑初稿</button>'}</div>${run?`<p role="status"><strong>${names[run.status]||esc(run.status)}</strong> · ${run.index}/${run.steps.length} 阶段 · ${run.taskCount} 个任务${active&&task?' · 正在制作：'+esc(state.stages[task.stage].label)+videoProgress+' · 已等待 '+elapsed+' 分钟':''}</p><progress value="${run.index}" max="${run.steps.length}" aria-label="自动制作进度"></progress><div class="automation-steps">${run.steps.map(step=>`<span class="tag">${esc(state.stages[step.stage].label)} · ${{pending:'待执行',running:'执行中',reused:'已就绪',succeeded:'已完成',failed:'需处理'}[step.status]||esc(step.status)}${step.completedTasks?' ('+step.completedTasks+')':''}</span>`).join('')}</div>${run.error?`<p role="alert">${esc(run.error)}</p>`:''}${run.status==='failed'||run.status==='interrupted'?'<p class="muted">已完成内容保留。检查任务与审批，处理问题后可重新点击，继续补齐缺失阶段。</p>':''}`:''}`;
+ const names={running:'运行中',succeeded:'已结束',failed:'已停止，请检查',cancelled:'已停止',interrupted:'重启后已停止'};
+ const scope=run?.mode==='storyboard'?'仅生成到分镜图':'完整初稿至成片',step=active&&run.steps[run.index],coverage=step&&mediaCoverage(p,step.stage);
+ const fraction=coverage?.total?coverage.completed/coverage.total:0;
+ return `<div class="automation-head"><div><h2>一键跑初稿</h2><p class="muted">七个 Agent 按顺序协作，自动应用结果；完成后可逐项调整。有效产物会复用，缺失素材逐张补齐。</p></div>${active?`<button data-stop-automation="${esc(run.id)}">停止自动流程</button>`:'<button class="primary" data-action="autoStart">一键跑初稿</button>'}</div>${currentProductionContent(p)}${run?`<p><strong>${active?'本轮自动流程':'上次自动流程'} · ${scope} · ${names[run.status]||esc(run.status)}</strong></p>${!active&&run.mode==='storyboard'&&run.status==='succeeded'?'<p class="muted">这次流程已在分镜图阶段结束，不会继续生成视频。继续到成片时请选择「完整初稿」。</p>':''}<p>已完成 ${run.index}/${run.steps.length} 个阶段 · 本轮提交 ${run.taskCount} 个任务${step?' · 当前阶段：'+esc(state.stages[step.stage].label):''}</p><progress value="${run.index+fraction}" max="${run.steps.length}" aria-label="自动制作阶段进度"></progress><div class="automation-steps">${run.steps.map(step=>{const c=mediaCoverage(p,step.stage);return `<span class="tag">${esc(state.stages[step.stage].label)} · ${{pending:'待执行',running:'执行中',reused:'已复用',succeeded:'已完成',failed:'需处理'}[step.status]||esc(step.status)}${step.completedTasks?' · 本轮新增 '+step.completedTasks+' 项':''}${c?' · 当前素材 '+c.completed+'/'+c.total:''}</span>`;}).join('')}</div>${run.error?`<p role="alert">${esc(run.error)}</p>`:''}${run.status==='failed'||run.status==='interrupted'?'<p class="muted">已完成内容保留。检查任务与审批，处理问题后可重新点击，继续补齐缺失阶段。</p>':''}`:''}`;
 }
 function openAutomation(){
  const p=project(),pid=p.id;let revision=p.revision;document.getElementById('automationDialog')?.remove();
@@ -108,11 +132,7 @@ function renderBoard(p){const shots=p.artifacts.storyboard?.value.shots||[], fil
 
 function characterPhaseSummary(p){return (p.artifacts.characters?.value.characters||[]).filter(c=>c.visual===false).map(c=>`<p><strong>${esc(c.name)}</strong> · 仅声音 / 不出镜，不生成角色图</p>`).join('')+(p.artifacts.characters?.value.characters||[]).filter(c=>c.states?.length).map(c=>`<p><strong>${esc(c.name)} 各时期：</strong>${c.states.map(s=>esc(s.name)).join(' → ')}</p>`).join('');}
 function imageButtons(p,stage){
- const [source,key]={character_images:['characters','characters'],scene_images:['scenes','scenes'],storyboard_images:['storyboard','shots']}[stage];
- return (p.artifacts[source]?.value[key]||[]).filter(r=>stage!=='character_images'||r.visual!==false).map(r=>{
-  const phases=stage==='character_images'&&r.states?.length?r.states:[null];
-  return phases.map(phase=>`<button data-image-stage="${stage}" data-image-item="${esc(r.id)}" ${phase?`data-state-id="${esc(phase.id)}"`:''}>生成 ${esc(r.name||r.id)}${phase?' · '+esc(phase.name):''}</button>`).join('');
- }).join('');
+ return mediaTargets(p,stage).map(r=>`<button data-image-stage="${stage}" data-image-item="${esc(r.id)}" ${r.stateId?`data-state-id="${esc(r.stateId)}"`:''}>生成 ${esc(r.label)}</button>`).join('');
 }
 function phaseProposalNotice(p){const proposal=state.phaseProposals?.find(x=>x.projectId===p.id&&x.status==='pending');return proposal?`<section class="panel"><h2>角色阶段修正建议</h2><p>已将固定外观与孕前、孕期、产后、恢复期分开，并按现有镜头配置阶段。预览后可一次应用，旧图片和视频会保留并标记需更新。</p><button data-phase-proposal="${esc(proposal.id)}" ${proposal.baseRevision!==p.revision?'disabled':''}>查看并应用阶段修正</button>${proposal.baseRevision!==p.revision?'<p>项目已更新，此建议需重新核对。</p>':''}</section>`:'';}
 function stageDialog(title,html,save){
