@@ -79,6 +79,17 @@ class AutomationTests(unittest.TestCase):
    if run['status']!='running':return run
    time.sleep(.02)
   self.fail('automation timeout')
+ def test_voice_only_roles_do_not_receive_images_or_global_appearance_instructions(self):
+  self.text['characters']['characters'].append({'id':'voice','name':'电话同事','description':'沉稳的画外音','visual':False,'subjectCount':1,'states':[]})
+  r=self.wait(self.start(mode='full')['id']);self.assertEqual(r['status'],'succeeded',r['error']);p=self.studio.get('project',self.pid)
+  self.assertEqual({f['assetId'] for f in p['artifacts']['character_images']['value']['files']},{'c'})
+  images=[t for t in self.studio.list('task') if t['stage'] in ('character_images','scene_images','storyboard_images','video')];self.assertTrue(images);self.assertTrue(all(t['instruction']=='' for t in images))
+  with self.assertRaises(Problem) as ctx:self.studio.enqueue(self.pid,'character_images',item_id='voice')
+  self.assertEqual(ctx.exception.code,'voice_only_character')
+  from artifacts import json_schema,validate
+  schema=json_schema('storyboard',p);self.assertNotIn('voice',schema['properties']['shots']['items']['properties']['characterIds']['items']['enum'])
+  bad=copy.deepcopy(p['artifacts']['storyboard']['value']);bad['shots'][0]['characterIds'].append('voice')
+  with self.assertRaises(Problem):validate('storyboard',bad,p)
  def test_full_public_workflow_all_seven_agents_and_real_ffmpeg(self):
   r=self.wait(self.start()['id']);self.assertEqual(r['status'],'succeeded',r['error']);self.assertEqual(r['index'],len(ORDER))
   tasks=[t for t in self.studio.list('task') if t.get('automationId')==r['id']]

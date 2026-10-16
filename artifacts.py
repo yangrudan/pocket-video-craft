@@ -9,7 +9,7 @@ IMAGE_STAGES={'character_images':('characters','characters','assetId'),'scene_im
 SCHEMAS = {
  'direction': {'style':'string','ratio':'16:9 or 9:16','notes':'string'},
  'script': {'episodes':[{'title':'string','text':'string'}]},
- 'characters': {'characters':[{'id':'string','name':'string','description':'stable appearance only','subjectCount':1,'states':[{'id':'state-id','name':'stage name','description':'appearance in this stage only'}]}]},
+ 'characters': {'characters':[{'id':'string','name':'string','description':'stable appearance only','visual':True,'subjectCount':1,'states':[{'id':'state-id','name':'stage name','description':'appearance in this stage only'}]}]},
  'scenes': {'scenes':[{'id':'string','name':'string','description':'string'}]},
  'storyboard': {'shots':[{'id':'string','episode':1,'description':'string','dialogue':'string','duration':5,'characterIds':['character-id'],'sceneId':'scene-id'}]},
  'character_images':{'files':[{'assetId':'character-id','path':'local media path'}]},
@@ -32,6 +32,7 @@ def validate(stage, value, project):
   else:check(len({r['id'] for r in rows})==len(rows),'资产ID重复')
   if stage=='characters':
    for row in rows:
+    check(type(row.get('visual',True)) is bool,'角色是否出镜须为布尔值')
     check(type(row.get('subjectCount',1)) is int and 1<=row.get('subjectCount',1)<=20,'角色主体数量需为1至20')
     states=row.get('states',[]);check(isinstance(states,list) and len(states)<=20,'角色阶段需为最多20项的列表')
     check(all(isinstance(s,dict) and all(isinstance(s.get(k),str) and s[k].strip() for k in ('id','name','description')) for s in states),'角色阶段字段无效')
@@ -60,7 +61,7 @@ def validate(stage, value, project):
    check(isinstance(r,dict) and isinstance(r.get(identity),str) and r[identity] in ids and r.get('mimeType') in MEDIA_TYPES,'素材身份或类型无效')
    if stage!='video':check(MEDIA_TYPES[r['mimeType']][1]=='image','图片阶段不接受视频')
    if stage=='character_images':
-    char=next(c for c in project['artifacts']['characters']['value']['characters'] if c['id']==r['assetId']);states={s['id'] for s in char.get('states',[])}
+    char=next(c for c in project['artifacts']['characters']['value']['characters'] if c['id']==r['assetId']);check(char.get('visual',True),'仅声音角色不接受角色图片');states={s['id'] for s in char.get('states',[])}
     check(r.get('stateId') in states if states else not r.get('stateId'),'角色图片的阶段引用不存在或未指定')
   check(len({(r[identity],r.get('stateId') if stage=='character_images' else None) for r in rows})==len(rows),'同一资产与阶段存在重复素材')
  elif stage=='sound':
@@ -86,7 +87,7 @@ def character_profiles(project, shot):
  check(isinstance(selected,dict) and set(selected)<=set(ids),'镜头角色阶段只能引用本镜头角色')
  profiles=[]
  for cid in ids:
-  check(cid in chars,'角色引用不存在');profiles.append(character_appearance(chars[cid],selected.get(cid)))
+  check(cid in chars,'角色引用不存在');check(chars[cid].get('visual',True),'仅声音角色不能列入画面角色，请在对白或声音方案中标明说话者');profiles.append(character_appearance(chars[cid],selected.get(cid)))
  return profiles
 
 
@@ -97,12 +98,12 @@ def json_schema(stage, project):
  def array(item, minimum=0, maximum=500):return {'type':'array','items':item,'minItems':minimum,'maxItems':maximum}
  if stage=='direction':return obj({'style':text,'ratio':{'type':'string','enum':['16:9','9:16']},'notes':text})
  if stage=='script':return obj({'episodes':array(obj({'title':text,'text':text}),1)})
- if stage=='characters':return obj({'characters':array(obj({'id':text,'name':text,'description':text,'subjectCount':{'type':'integer','minimum':1,'maximum':20},'states':array(obj({'id':text,'name':text,'description':text}),maximum=20)}))})
+ if stage=='characters':return obj({'characters':array(obj({'id':text,'name':text,'description':text,'visual':{'type':'boolean'},'subjectCount':{'type':'integer','minimum':1,'maximum':20},'states':array(obj({'id':text,'name':text,'description':text}),maximum=20)}))})
  if stage=='scenes':return obj({stage:array(obj({'id':text,'name':text,'description':text}))})
  if stage=='sound':return obj({'notes':text,'cues':array(obj({'shotId':{'type':'string','enum':[s['id'] for s in project['artifacts']['storyboard']['value']['shots']]},'description':text}),maximum=200)})
  check(stage=='storyboard','该阶段不能使用文本模型','unsupported_stage')
  episodes=project['artifacts']['script']['value']['episodes']
- chars=[r['id'] for r in project['artifacts']['characters']['value']['characters']]
+ chars=[r['id'] for r in project['artifacts']['characters']['value']['characters'] if r.get('visual',True)]
  scenes=[r['id'] for r in project['artifacts']['scenes']['value']['scenes']]
  references=array({'type':'string','enum':chars}) if chars else array(text,maximum=0)
  states={'type':'object','properties':{c['id']:{'type':'string','enum':[s['id'] for s in c.get('states',[])]} for c in project['artifacts']['characters']['value']['characters'] if c.get('states')},'additionalProperties':False}

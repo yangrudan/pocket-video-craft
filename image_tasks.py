@@ -20,6 +20,8 @@ def plan_images(task,project):
  if task['options'].get('promptMode')=='replace':check(chosen and task['instruction'].strip(),'替换提示词需选择单张图片并输入完整画面描述')
  if chosen:rows=[r for r in rows if r['id']==chosen];check(len(rows)==1,'所选图片资产不存在')
  if stage=='character_images':
+  rows=[r for r in rows if r.get('visual',True)]
+  if chosen:check(bool(rows),'仅声音角色不生成形象','voice_only_character')
   expanded=[]
   for r in rows:
    if r.get('states'):

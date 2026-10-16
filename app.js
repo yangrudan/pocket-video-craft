@@ -59,7 +59,7 @@ function automationContent(p){
 }
 function openAutomation(){
  const p=project(),pid=p.id;let revision=p.revision;document.getElementById('automationDialog')?.remove();
- const d=document.createElement('dialog');d.id='automationDialog';d.innerHTML=`<form><h2>自动制作初稿</h2><p>艺术方向 → 剧本 → 角色与场景 → 分镜 → 设定图与分镜图 → 声音方案 → 镜头视频 → 成片。</p><p class="muted">本次将自动审批并应用新结果，保留历史版本；复用已有有效产物。运行中可以停止，关闭网页后后台仍继续。生成失败或项目被手动修改时停止，不自动重试。</p><p class="muted" id="automationReferences">${referenceSummary(p)}</p><button type="button" id="automationReferenceManage">上传 / 选择参考图</button><label>制作范围<select id="automationMode"><option value="full">完整初稿：七个 Agent 跑到视频成片</option><option value="storyboard">先到分镜图：暂不生成视频</option></select></label><label>本轮创作要求<textarea id="automationInstruction" rows="6" maxlength="9000" placeholder="例如：AI漫画风格，横屏，保留故事结局，两位女主人公外观固定。要求用于尚未完成的阶段。"></textarea></label><p class="muted">会调用已配置的模型服务。声音 Agent 生成文字声音方案，视频音轨由视频模型生成，最后保留音轨合成。</p><p id="automationError" role="alert"></p><div class="actions"><button type="button" id="closeAutomation">取消</button><button class="primary" id="startAutomation">开始自动生成</button></div></form>`;
+ const d=document.createElement('dialog');d.id='automationDialog';d.innerHTML=`<form><h2>自动制作初稿</h2><p>艺术方向 → 剧本 → 角色与场景 → 分镜 → 设定图与分镜图 → 声音方案 → 镜头视频 → 成片。</p><p class="muted">本次将自动审批并应用新结果，保留历史版本；复用已有有效产物。运行中可以停止，关闭网页后后台仍继续。生成失败或项目被手动修改时停止，不自动重试。</p><p class="muted" id="automationReferences">${referenceSummary(p)}</p><button type="button" id="automationReferenceManage">上传 / 选择参考图</button><label>制作范围<select id="automationMode"><option value="full">完整初稿：七个 Agent 跑到视频成片</option><option value="storyboard">先到分镜图：暂不生成视频</option></select></label><label>本轮创作要求<textarea id="automationInstruction" rows="6" maxlength="9000" placeholder="例如：AI漫画风格，横屏，保留故事结局，两位女主人公外观固定。要求先用于文字规划，再根据已审批档案生成图片。"></textarea></label><p class="muted">会调用已配置的模型服务。声音 Agent 生成文字声音方案，视频音轨由视频模型生成，最后保留音轨合成。</p><p id="automationError" role="alert"></p><div class="actions"><button type="button" id="closeAutomation">取消</button><button class="primary" id="startAutomation">开始自动生成</button></div></form>`;
  document.body.append(d);d.showModal();d.querySelector('#closeAutomation').onclick=()=>d.close();d.querySelector('#automationReferenceManage').onclick=()=>openReferences(pid,updated=>{revision=updated.revision;d.querySelector('#automationReferences').innerHTML=referenceSummary(updated);});
  const draft=$('#messageText')?.value||'',style=$('#style')?.value,ratio=$('#ratio')?.value;
  d.querySelector('#automationInstruction').value=[style?'风格：'+style+'。':'',ratio?'画幅：'+ratio+'。':'',draft].filter(Boolean).join('\n');
@@ -106,10 +106,10 @@ function renderBoard(p){const shots=p.artifacts.storyboard?.value.shots||[], fil
 }
 
 
-function characterPhaseSummary(p){return (p.artifacts.characters?.value.characters||[]).filter(c=>c.states?.length).map(c=>`<p><strong>${esc(c.name)} 各时期：</strong>${c.states.map(s=>esc(s.name)).join(' → ')}</p>`).join('');}
+function characterPhaseSummary(p){return (p.artifacts.characters?.value.characters||[]).filter(c=>c.visual===false).map(c=>`<p><strong>${esc(c.name)}</strong> · 仅声音 / 不出镜，不生成角色图</p>`).join('')+(p.artifacts.characters?.value.characters||[]).filter(c=>c.states?.length).map(c=>`<p><strong>${esc(c.name)} 各时期：</strong>${c.states.map(s=>esc(s.name)).join(' → ')}</p>`).join('');}
 function imageButtons(p,stage){
  const [source,key]={character_images:['characters','characters'],scene_images:['scenes','scenes'],storyboard_images:['storyboard','shots']}[stage];
- return (p.artifacts[source]?.value[key]||[]).map(r=>{
+ return (p.artifacts[source]?.value[key]||[]).filter(r=>stage!=='character_images'||r.visual!==false).map(r=>{
   const phases=stage==='character_images'&&r.states?.length?r.states:[null];
   return phases.map(phase=>`<button data-image-stage="${stage}" data-image-item="${esc(r.id)}" ${phase?`data-state-id="${esc(phase.id)}"`:''}>生成 ${esc(r.name||r.id)}${phase?' · '+esc(phase.name):''}</button>`).join('');
  }).join('');

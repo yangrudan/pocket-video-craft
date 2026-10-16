@@ -64,6 +64,7 @@ class ComfyAdapter(ComfyTransport):
   for i,s in enumerate(shots):
    frames={}
    if options['frameMode']=='storyboard':check(s['id'] in by_id,'镜头 '+s['id']+' 缺少已审批分镜图，请先生成图片或选择文生视频');frames={'first':by_id[s['id']]}
+   if options['frameMode']=='storyboard' and not s.get('characterIds'):frames['last']=by_id[s['id']]
    elif options['frameMode']=='custom':frames=options['frames'].get(s['id'],{})
    check(s['duration']<=15,'MiniMax当前接入仅生成不超过15秒的单镜头，请拆分长镜头')
    requested=max(5,round(s['duration']*24));length=requested+(5-requested%17)%17
@@ -76,6 +77,7 @@ class ComfyAdapter(ComfyTransport):
     audio=sound.get('value',{}).get('notes','')+'\n'+'\n'.join(c['description'] for c in sound.get('value',{}).get('cues',[]) if c['shotId']==s['id'])
    prompt+='\nDialogue / audio: '+s.get('dialogue','')+'\nAudio direction: '+audio+'\n'+task['instruction']
    if options.get('promptMode')=='replace':prompt=task['instruction']+'\nStyle: '+p['artifacts'].get('direction',{}).get('value',{}).get('style','写实')
+   if not s.get('characterIds'):prompt+='\nThis shot contains no people, faces, bodies, silhouettes or portraits. Show only the specified environment and objects for the entire duration. One continuous shot, no cuts or phone conversations.'
    jobs.append({'shotId':s['id'],'prompt':prompt,'frames':frames,'parameters':{k:options[k] for k in ('width','height','steps')},'seed':(options['seed']+i)%(2**32),'length':length,'requestedDuration':s['duration'],'generatedDuration':length/24})
   return jobs
  def graph(self,job,task_id,uploads):

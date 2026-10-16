@@ -60,6 +60,12 @@ class ComfyTests(unittest.TestCase):
   t=self.wait(self.studio.enqueue(self.pid,'video')['id']);self.studio.approve(t['id']);image=self.image();self.studio.artifact(self.pid,'storyboard_images',{'files':[{'shotId':'a',**image}]});self.assertTrue(self.studio.get('project',self.pid)['artifacts']['video']['stale'])
   t=self.wait(self.studio.enqueue(self.pid,'video')['id']);self.studio.approve(t['id']);self.studio.artifact(self.pid,'sound',{'notes':'new music'});self.assertTrue(self.studio.get('project',self.pid)['artifacts']['video']['stale'])
 
+ def test_empty_shot_anchors_both_frames_without_global_cast_context(self):
+  p=self.studio.get('project',self.pid);board=p['artifacts']['storyboard']['value']
+  board=copy.deepcopy(board);board['shots'][0]['characterIds']=[];board['shots'][0]['characterStates']={};self.studio.artifact(self.pid,'storyboard',board)
+  image=self.image();self.studio.artifact(self.pid,'storyboard_images',{'files':[{'shotId':'a',**image}]});p=self.studio.get('project',self.pid)
+  job=self.adapter.plan({'shotId':'a','options':self.adapter.options({'frameMode':'storyboard'},p),'instruction':''},p)[0]
+  self.assertEqual(job['frames'],{'first':image['path'],'last':image['path']});self.assertIn('no people',job['prompt'])
  def test_selected_video_prompt_replacement_preserves_explicit_input(self):
   t=self.wait(self.studio.enqueue(self.pid,'video',shot_id='a',instruction='One continuous shot of the exact reference subjects blinking.',options={'promptMode':'replace'})['id']);self.assertEqual(t['status'],'awaiting_approval')
   prompt=self.http.calls[0]['prompt']['131']['inputs']['prompt'];self.assertIn('exact reference subjects blinking',prompt);self.assertNotIn('a corgi',prompt)

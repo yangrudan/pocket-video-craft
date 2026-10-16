@@ -73,6 +73,7 @@ class Automation:
   if stage not in IMAGE_STAGES and stage!='video':return None if fresh else {}
   if stage in IMAGE_STAGES:
    source,key,identity=IMAGE_STAGES[stage];rows=p['artifacts'][source]['value'][key]
+   if stage=='character_images':rows=[row for row in rows if row.get('visual',True)]
    desired=[(row['id'],phase['id']) for row in rows for phase in row.get('states',[]) or [{'id':None}]] if stage=='character_images' else [(row['id'],None) for row in rows]
   else:
    identity='shotId';desired=[(row['id'],None) for row in p['artifacts']['storyboard']['value']['shots']]
@@ -107,7 +108,8 @@ class Automation:
      step['status']='running'
      extra='\n自动初稿：保留用户剧情与角色要求；分镜的每个镜头时长不超过15秒。' if stage in ('script','storyboard') else ''
      if stage=='assemble':kwargs={'options':{'mediaSource':'video','keepAudio':True}}
-     t=s.enqueue(run['projectId'],stage,run['instruction']+extra,automation_id=rid,**kwargs)
+     instruction='' if stage in IMAGE_STAGES or stage=='video' else run['instruction']+extra
+     t=s.enqueue(run['projectId'],stage,instruction,automation_id=rid,**kwargs)
      run['taskId']=t['id'];run['taskIds'].append(t['id']);s.put('automation',rid,run);return
     run.update(status='succeeded',finishedAt=time.time())
     s.put('automation',rid,run)
