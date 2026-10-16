@@ -47,7 +47,10 @@ class QwenReferenceAdapter:
      g[nid]={'class_type':'LoadImage','inputs':{'image':uploaded}};g['4']['inputs']['images.image_'+str(index+1)]=[nid,0]
      sources.append({'id':ref['id'],'path':ref['path'],'sha256':ref['sha256'],'name':ref['name'],'role':ref['role'],'targetName':ref['targetName'],'description':ref['description'],'sourceUrl':ref['sourceUrl'],'binding':ref.get('binding'),'originalSize':original,'normalized':normalized})
     prompt=job['prompt']
-    if refs:prompt+='\n参考图对应关系：'+json.dumps([{k:r[k] for k in ('name','role','targetName','description','binding') if k in r} for r in refs],ensure_ascii=False)+'\n参考图是外观与建筑的优先依据，文字档案提供角色名称和剧情关系；依据参考图制作当前画面，保持指定人物特征或场景建筑；只生成当前任务中的角色数量和构图。人物参考不意味着额外加入人物，场景图仍为空环境。'
+    if refs:
+     indexed=[{'imageIndex':i+1,**{k:r[k] for k in ('name','role','targetName','description','binding') if k in r}} for i,r in enumerate(refs)]
+     prompt+='\n实际输入图片按序号对应：'+json.dumps(indexed,ensure_ascii=False)+'\n参考图只提供其绑定人物的身份外观或场景建筑。严格保留各人物原脸型、五官比例、发际线、发型和服装；不将两个人的脸混合或相互替换。参考照片本身、原背景及排版不属于输出内容。人物参考不意味着额外加入人物，场景图仍为空环境。'
+     if task['stage']=='storyboard_images':prompt='将输入参考中的指定人物置于下述同一个场景，制作一次曝光的一张完整生活摄影画面。只表现一个确定瞬间，人物直接在这个场景中行动。\n'+prompt+'\n只输出一幅充满画幅的完整摄影画面；不要把参考人像和剧情画面分别展示，不要上下面板或先后动作对照。'
     g['4']['inputs'].update(prompt=prompt,resolution=0)
     run={'status':'submitting','provider':'comfy-qwen-reference','mode':'reference' if refs else 'text-to-image','itemId':job['id'],'references':sources,'prompt':prompt,'parameters':{**job['parameters'],'seed':job['parameters']['seed'],'sampling':'template ManualSigmas (8 steps)'},'graph':g};runs.append(run);report();active()
     response=self.edit.json('/prompt',{'prompt':g,'client_id':'local-reference-'+task['id']});pid=response.get('prompt_id');check(isinstance(pid,str) and re.fullmatch(r'[a-zA-Z0-9-]+',pid),'参考图服务没有返回有效任务ID');run.update(promptId=pid,status='submitted');report();deadline=time.monotonic()+900

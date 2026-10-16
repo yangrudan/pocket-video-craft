@@ -50,4 +50,16 @@ class CharacterStateTests(unittest.TestCase):
   with self.assertRaises(Problem):validate('characters',value,p)
   schema=json_schema('storyboard',p);choices=schema['properties']['shots']['items']['properties']['characterStates']['properties']['cargi']['enum'];self.assertEqual(choices,['before','pregnant','postpartum','recovery'])
 
+ def test_still_frame_and_video_motion_are_distinct_owned_inputs(self):
+  board=copy.deepcopy(self.board);board['shots'][0]['frameDescription']='One dog paused with a paw raised on a garden path.';self.s.artifact(self.pid,'storyboard',board);p=self.s.get('project',self.pid)
+  task={'stage':'storyboard_images','options':self.fixture.adapter.options({},p,'storyboard_images'),'instruction':'','itemId':None,'shotId':None}
+  prompt=self.fixture.adapter.plan(task,p)[0]['prompt'];self.assertIn(board['shots'][0]['frameDescription'],prompt);self.assertNotIn('running in a garden',prompt)
+  adapter=ComfyAdapter('http://127.0.0.1:1');adapter.available=True;task['options']=adapter.options({},p);prompt=adapter.plan(task,p)[0]['prompt'];self.assertIn('running in a garden',prompt);self.assertNotIn('paused with a paw raised',prompt)
+ def test_legacy_frame_fallback_and_invalid_explicit_frame(self):
+  p=self.s.get('project',self.pid);task={'stage':'storyboard_images','options':self.fixture.adapter.options({},p,'storyboard_images'),'instruction':'','itemId':None,'shotId':None};self.assertIn('running in a garden',self.fixture.adapter.plan(task,p)[0]['prompt'])
+  for invalid in (None,42,'','  '):
+   value=copy.deepcopy(self.board);value['shots'][0]['frameDescription']=invalid
+   with self.assertRaises(Problem):validate('storyboard',value,p)
+  schema=json_schema('storyboard',p)['properties']['shots']['items'];self.assertIn('frameDescription',schema['required'])
+
 if __name__=='__main__':unittest.main(verbosity=2)

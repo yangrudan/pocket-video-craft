@@ -11,7 +11,7 @@ SCHEMAS = {
  'script': {'episodes':[{'title':'string','text':'string'}]},
  'characters': {'characters':[{'id':'string','name':'string','description':'stable appearance only','visual':True,'subjectCount':1,'states':[{'id':'state-id','name':'stage name','description':'appearance in this stage only'}]}]},
  'scenes': {'scenes':[{'id':'string','name':'string','description':'string'}]},
- 'storyboard': {'shots':[{'id':'string','episode':1,'description':'string','dialogue':'string','duration':5,'characterIds':['character-id'],'sceneId':'scene-id'}]},
+ 'storyboard': {'shots':[{'id':'string','episode':1,'description':'motion over the shot','frameDescription':'one visible instant for the still image','dialogue':'string','duration':5,'characterIds':['character-id'],'sceneId':'scene-id'}]},
  'character_images':{'files':[{'assetId':'character-id','path':'local media path'}]},
  'scene_images':{'files':[{'assetId':'scene-id','path':'local media path'}]},
  'storyboard_images':{'files':[{'shotId':'shot-id','path':'local media path'}]},
@@ -46,6 +46,7 @@ def validate(stage, value, project):
    check(isinstance(r,dict) and isinstance(r.get('id'),str) and r['id'].strip(),'分镜缺少id')
    check(isinstance(r.get('description'),str) and r['description'].strip(),'分镜缺少描述')
    check(isinstance(r.get('dialogue',''),str),'对白必须是字符串')
+   if 'frameDescription' in r:check(isinstance(r['frameDescription'],str) and r['frameDescription'].strip(),'首帧画面必须是非空字符串')
    check(type(r.get('episode')) is int and 1<=r['episode']<=len(episodes),'分镜集数无效')
    d=r.get('duration');check(type(d) in (int,float) and math.isfinite(d) and 0<d<=60,'镜头时长必须为0至60秒')
    check(isinstance(r.get('characterIds',[]),list) and all(isinstance(c,str) and c in chars for c in r.get('characterIds',[])),'角色引用不存在')
@@ -107,7 +108,7 @@ def json_schema(stage, project):
  scenes=[r['id'] for r in project['artifacts']['scenes']['value']['scenes']]
  references=array({'type':'string','enum':chars}) if chars else array(text,maximum=0)
  states={'type':'object','properties':{c['id']:{'type':'string','enum':[s['id'] for s in c.get('states',[])]} for c in project['artifacts']['characters']['value']['characters'] if c.get('states')},'additionalProperties':False}
- shot=obj({'id':text,'episode':{'type':'integer','minimum':1,'maximum':len(episodes)},'description':text,'dialogue':text,'duration':{'type':'number','exclusiveMinimum':0,'maximum':60},'characterIds':references,'characterStates':states,'sceneId':{'type':'string','enum':['']+scenes}})
+ shot=obj({'id':text,'episode':{'type':'integer','minimum':1,'maximum':len(episodes)},'description':text,'frameDescription':text,'dialogue':text,'duration':{'type':'number','exclusiveMinimum':0,'maximum':60},'characterIds':references,'characterStates':states,'sceneId':{'type':'string','enum':['']+scenes}})
  return obj({'shots':array(shot,1,200)})
 
 # Exact artifact inputs consumed by native providers; readiness prerequisites are separate.

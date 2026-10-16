@@ -42,7 +42,7 @@ def plan_images(task,project):
   else:
    scenes={r['id']:r for r in project['artifacts']['scenes']['value']['scenes']}
    profiles='\n'.join(f"独立角色【{c['name']}】的专属外观（只适用于该角色）：{c['description']}" for c in character_profiles(project,row))
-   scene=scenes.get(row.get('sceneId'),{});prompt=f"单一连续画面的电影静帧，一个镜头一张图，不是分格漫画、拼图或分镜表。镜头：{row['description']}。角色外观：{profiles}。环境：{scene.get('description','')}。"
+   scene=scenes.get(row.get('sceneId'),{});prompt=f"单一连续画面的电影静帧，一个镜头一张图，不是分格漫画、拼图或分镜表。首帧这一瞬间：{row.get('frameDescription',row['description'])}。角色外观：{profiles}。环境：{scene.get('description','')}。"
   if task['options'].get('promptMode')=='replace':prompt=task['instruction']+'。'
   prompt+=f"统一视觉风格：{style}。无字幕、无水印。{task['instruction'] if task['options'].get('promptMode')!='replace' else ''}"
   prompt+='\n当前任务只输出一张完整画面，充满画幅；不要上下分格、拼图、对照图或重复主体。'
