@@ -23,7 +23,7 @@ function renderNav(){
  const key=JSON.stringify([state.projects.map(p=>[p.id,p.title]),selected,tab==='agents']);
  if(key!==navKey&&!pointerPressed){$('#projectList').innerHTML=state.projects.map(p=>`<button class="${p.id===selected&&tab!=='agents'?'active':''}" data-project="${p.id}">${esc(p.title)}</button>`).join('');navKey=key;}
  const providers=[];
- if(state.textProvider)providers.push('文本模型：'+state.textProvider.model);else if(state.providerConfigured)providers.push('生成网关已配置');
+ if(state.textProvider)providers.push(state.textProvider.available===false?'文本模型暂不可用':'文本模型：'+state.textProvider.model);else if(state.providerConfigured)providers.push('生成网关已配置');
  if(project()?.references?.some(r=>r.enabled))providers.push(state.imageEditProvider?.available&&state.imageEditProvider?.referenceImagesSupported?'图片：Qwen-Image':'Qwen图片服务不可用');
  else if(state.imageProvider)providers.push(state.imageProvider.available?'图片：Z-Image-Turbo':'图片服务连接失败');
  if(state.imageEditProvider)providers.push(state.imageEditProvider.available?'局部编辑：Qwen':'局部编辑服务连接失败');

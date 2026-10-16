@@ -158,7 +158,7 @@ class Studio:
    if has_references(p):
     check(self.reference_image is not None and self.reference_image.available,'已启用参考图，需要可用的Qwen图像服务','provider_unconfigured',409);provider=self.reference_image
   if provider is not None:check(provider.available,'所选生成服务不可用','provider_unconfigured',409)
-  if stage!='assemble':check((provider is not None and provider.available) or (self.video is not None and stage in self.video.stages and self.video.available) or (self.image is not None and stage in self.image.stages and self.image.api_name is not None) or (self.vllm is not None and stage in self.vllm.stages) or bool(os.environ.get('STUDIO_GATEWAY_URL')), '此阶段未配置可用生成服务','provider_unconfigured',409)
+  if stage!='assemble':check((provider is not None and provider.available) or (self.video is not None and stage in self.video.stages and self.video.available) or (self.image is not None and stage in self.image.stages and self.image.api_name is not None) or (self.vllm is not None and getattr(self.vllm,'available',True) and stage in self.vllm.stages) or bool(os.environ.get('STUDIO_GATEWAY_URL')), '此阶段未配置可用生成服务','provider_unconfigured',409)
   return agent
  def project_state(self,p,tasks=None,agents=None):
   readiness={}
@@ -453,7 +453,9 @@ class Handler(BaseHTTPRequestHandler):
 def main():
  parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=4173);parser.add_argument('--data-dir',default=os.environ.get('STUDIO_DATA_DIR',str(Path(os.environ.get('XDG_DATA_HOME',str(Path.home()/'.local'/'share')))/'pocket-video-craft')));parser.add_argument('--vllm-url',default=os.environ.get('STUDIO_VLLM_URL'));parser.add_argument('--vllm-model',default=os.environ.get('STUDIO_VLLM_MODEL'));parser.add_argument('--image-url',default=os.environ.get('STUDIO_IMAGE_URL'));parser.add_argument('--edit-url',default=os.environ.get('STUDIO_EDIT_URL'));parser.add_argument('--comfy-url',default=os.environ.get('STUDIO_COMFY_URL'));args=parser.parse_args()
  vllm=VllmAdapter(args.vllm_url,args.vllm_model) if args.vllm_url else None
- if vllm:vllm.discover()
+ if vllm:
+  try:vllm.discover()
+  except Problem as e:vllm.unavailable_reason=e.message;print('Text service unavailable: '+e.message,flush=True)
  image=ZImageAdapter(args.image_url) if args.image_url else None
  if image:
   try:image.discover()

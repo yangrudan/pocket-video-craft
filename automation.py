@@ -41,7 +41,7 @@ class Automation:
    check(not any(t['projectId']==pid and t['status'] in ('queued','running','awaiting_approval') for t in s.list('task')),'请先处理此项目正在执行或待审批的任务','task_exists',409)
    check(bool(p['brief'].strip()) or bool(p['artifacts'].get('script')),'请先填写故事创意或导入剧本')
    agents=s.list('agent');check(all(a['enabled'] for a in agents),'请先启用制作 Agent 团队','agent_disabled',409)
-   check(s.vllm is not None,'自动流程需要配置文本模型','provider_unconfigured',409)
+   check(s.vllm is not None and getattr(s.vllm,'available',True),'自动流程需要可用的文本模型','provider_unconfigured',409)
    if has_references(p):
     check(s.reference_image is not None and s.reference_image.available,'已启用参考图，需要支持参考图的Qwen图像服务','provider_unconfigured',409)
    else:check(s.image is not None and s.image.api_name is not None,'自动流程需要可用的图片服务','provider_unconfigured',409)

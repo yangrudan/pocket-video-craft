@@ -19,7 +19,7 @@ class VllmAdapter:
   check(isinstance(url,str),'vLLM地址无效');parts=urlsplit(url)
   check(parts.scheme in ('http','https') and parts.hostname and not parts.username and not parts.password and not parts.query and not parts.fragment,'vLLM地址须为不带凭据、查询或片段的 HTTP(S) base URL')
   base=url.rstrip('/');self.base_url=base if parts.path.rstrip('/').endswith('/v1') else base+'/v1'
-  self.model=model;self.available_models=[]
+  self.model=model;self.available_models=[];self.unavailable_reason=None
  def request(self,path,payload=None,timeout=180):
   headers={'Content-Type':'application/json'};key=os.environ.get('STUDIO_VLLM_KEY')
   if key:headers['Authorization']='Bearer '+key
@@ -43,10 +43,13 @@ class VllmAdapter:
   self.available_models=[r['id'] for r in value['data'] if isinstance(r,dict) and isinstance(r.get('id'),str) and r['id']]
   check(bool(self.available_models),'vLLM没有可用模型','provider_model_missing')
   if not self.model:check(len(self.available_models)==1,'vLLM有多个模型，请使用--vllm-model指定');self.model=self.available_models[0]
-  check(self.model in self.available_models,'所选模型未出现在vLLM模型列表','provider_model_missing')
- def public_config(self):return {'type':'vllm','baseUrl':self.base_url,'model':self.model,'stages':sorted(self.stages)}
+  check(self.model in self.available_models,'所选模型未出现在vLLM模型列表','provider_model_missing');self.unavailable_reason=None
+ @property
+ def available(self):return bool(self.available_models) and self.unavailable_reason is None
+ def public_config(self):return {'available':self.available,'unavailableReason':self.unavailable_reason,'type':'vllm','baseUrl':self.base_url,'model':self.model,'stages':sorted(self.stages)}
  def generate(self,task,project,directory=None):
   stage=task['stage'];check(stage in self.stages,'文本模型不能生成镜头素材','unsupported_stage')
+  check(self.available,self.unavailable_reason or '文本模型尚未连接','provider_unavailable',503)
   model=task['agent']['model'].strip() or self.model
   check(model in self.available_models,'Agent模型标识未在已发现的vLLM模型列表中；留空使用默认模型或填写真实模型ID。','provider_model_missing')
   schema=json_schema(stage,project)

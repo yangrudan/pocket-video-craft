@@ -248,3 +248,10 @@ python3 test_workflow.py
 来源支持已注册PNG/JPEG/WebP，标准化为经过EXIF方向校正的8-bit RGBA PNG。宽高为32倍数、最小边256、单边最多4096、总像素不超过4,300,000；不自动缩放图片或拉伸蒙版。蒙版必须同尺寸、不透明灰度PNG；白色编辑、黑色保护、灰色混合；全黑拒绝，全白明确没有保护区。内部过渡不扩张原选区，导入的黑色区域仍保持0。
 
 以已验证的 `qwen-masked-api.json` 为固定节点图，`comfy_transport.py`共享同源上传、HTTP和JSON协议。提交前将灰度蒙版编码为alpha=255-mask；只取最终节点12结果并验证黑色区域RGBA，记录规范化原图、有效蒙版、服务蒙版、种子、任务ID、图与校验报告。种子以十进制字符串保存，支持uint64。每任务900秒等待预算，超时不重放，不调用服务全局interrupt。
+
+
+## 模型离线与后台服务
+
+模型服务连接失败时，工作室仍可启动，浏览项目和已有视频；页面显示服务不可用，对应生成入口暂停。模型服务恢复后重启工作室以重新检查连接。
+
+当前本机使用用户级 `pocket-video-craft.service` 管理后台进程，配置位于 `~/.config/systemd/user/pocket-video-craft.service`。查看状态用 `systemctl --user status pocket-video-craft.service`，重新连接模型用 `systemctl --user restart pocket-video-craft.service`。服务随用户会话启动，异常退出自动重启。数据库、素材和日志位置保持不变。

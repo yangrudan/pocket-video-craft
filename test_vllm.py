@@ -1,4 +1,5 @@
-import json, os, tempfile, threading, unittest
+import json, os, tempfile, threading, unittest, subprocess, socket, sys, time, urllib.request
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 from artifacts import json_schema
@@ -8,11 +9,14 @@ from vllm_adapter import VllmAdapter
 
 class VllmTests(unittest.TestCase):
  def setUp(self):
-  self.requests=[];self.reply={'id':'generation-id','choices':[{'finish_reason':'stop','message':{'content':json.dumps({'style':'写实','ratio':'16:9','notes':'夜间'})}}],'usage':{'prompt_tokens':120,'completion_tokens':30,'total_tokens':150}}
+  self.discovery_failure=False;self.requests=[];self.reply={'id':'generation-id','choices':[{'finish_reason':'stop','message':{'content':json.dumps({'style':'写实','ratio':'16:9','notes':'夜间'})}}],'usage':{'prompt_tokens':120,'completion_tokens':30,'total_tokens':150}}
   owner=self
   class Handler(BaseHTTPRequestHandler):
    def log_message(self,*args):pass
-   def do_GET(self):self.send({'data':[{'id':'qwen27b'}]})
+   def do_GET(self):
+    if owner.discovery_failure:
+     self.send_response(503);self.end_headers();self.wfile.write(b'{"error":{"message":"fixture model offline"}}');return
+    self.send({'data':[{'id':'qwen27b'}]})
    def do_POST(self):
     owner.requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))));self.send(owner.reply)
    def send(self,value):
@@ -52,6 +56,29 @@ class VllmTests(unittest.TestCase):
   self.project['artifacts']={'script':{'value':{'episodes':[{'title':'one','text':'story'}]}},'characters':{'value':{'characters':[]}},'scenes':{'value':{'scenes':[]}}}
   shot=json_schema('storyboard',self.project)['properties']['shots']['items']['properties']
   self.assertEqual(shot['characterIds']['maxItems'],0);self.assertEqual(shot['sceneId']['enum'],[''])
+ def test_cli_keeps_workspace_available_when_text_service_is_offline(self):
+  self.discovery_failure=True
+  with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+  env={k:v for k,v in os.environ.items() if not k.startswith('STUDIO_')}
+  with tempfile.TemporaryFile() as log:
+   process=subprocess.Popen([sys.executable,str(Path(__file__).with_name('server.py')),'--port',str(port),'--data-dir',str(Path(self.tmp.name)/'offline-cli'),'--vllm-url',self.adapter.base_url,'--image-url','','--edit-url','','--comfy-url',''],env=env,stdout=log,stderr=log)
+   try:
+    url='http://127.0.0.1:'+str(port)+'/api/'
+    for _ in range(100):
+     try:
+      with urllib.request.urlopen(url+'state?view=workspace',timeout=1) as response:state=json.load(response)
+      break
+     except OSError:
+      self.assertIsNone(process.poll());time.sleep(.05)
+    else:self.fail('offline CLI did not start')
+    self.assertFalse(state['textProvider']['available']);self.assertIn('fixture model offline',state['textProvider']['unavailableReason'])
+    with urllib.request.urlopen(urllib.request.Request(url+'projects',json.dumps({'title':'offline','brief':'story'}).encode(),{'Content-Type':'application/json'})) as response:project=json.load(response)
+    with urllib.request.urlopen(url+'state?view=workspace') as response:state=json.load(response)
+    self.assertEqual(state['projects'][0]['id'],project['id']);self.assertFalse(state['projects'][0]['stageReadiness']['direction']['ready'])
+   finally:
+    process.terminate()
+    try:process.wait(timeout=5)
+    except subprocess.TimeoutExpired:process.kill();process.wait(timeout=5)
  def test_invalid_endpoint_identity(self):
   for url in ('file:///tmp','http://user:password@localhost:8000','http://localhost:8000?x=1'):
    with self.assertRaises(Problem):VllmAdapter(url)
